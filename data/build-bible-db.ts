@@ -344,6 +344,13 @@ const TRANSLATIONS_META: Array<{
   //   license: "Unknown",
   // },
   {
+    file: "CEV.json",
+    abbreviation: "CEV",
+    title: "Contemporary English Version",
+    language: "en",
+    license: "American Bible Society",
+  },
+  {
     file: "NCV.json",
     abbreviation: "NCV",
     title: "New Century Version",
