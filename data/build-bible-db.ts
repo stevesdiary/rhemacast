@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { seedSongs } from "./seed-songs"
-import { seedStrongs } from "./seed-strongs"
+import { downloadStrongs, seedStrongs } from "./seed-strongs"
 
 const DATA_DIR = import.meta.dir
 const DB_PATH = join(DATA_DIR, "rhema.db")
@@ -675,4 +675,6 @@ function main() {
   db.close()
 }
 
+// Before main(), so a failed download leaves the existing database in place.
+await downloadStrongs()
 main()

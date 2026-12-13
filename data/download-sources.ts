@@ -59,8 +59,19 @@ async function unzip(
   destDir: string,
   exclude: string[] = []
 ): Promise<void> {
-  const args = ["unzip", "-o", zipPath, "-d", destDir]
+  let args = ["unzip", "-o", zipPath, "-d", destDir]
   if (exclude.length > 0) args.push("-x", ...exclude)
+  if (process.platform === "win32") {
+    // Windows has no unzip. Expand-Archive has no exclude option; the Mac
+    // metadata it lets through is removed afterwards or never read.
+    const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
+    args = [
+      "powershell",
+      "-NoProfile",
+      "-Command",
+      `$ErrorActionPreference='Stop'; Expand-Archive -Force -LiteralPath ${quote(zipPath)} -DestinationPath ${quote(destDir)}`,
+    ]
+  }
   const proc = Bun.spawn(args, { stdout: "inherit", stderr: "inherit" })
   const exitCode = await proc.exited
   if (exitCode !== 0) {

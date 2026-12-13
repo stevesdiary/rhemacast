@@ -116,6 +116,12 @@ function parseDictionaryJs(filePath: string): Record<string, any> {
   return JSON.parse(jsonStr)
 }
 
+/** Fetches the dictionaries if absent; call before `seedStrongs`. */
+export async function downloadStrongs(): Promise<void> {
+  await ensureFileDownloaded(GREEK_URL, GREEK_FILE)
+  await ensureFileDownloaded(HEBREW_URL, HEBREW_FILE)
+}
+
 export function seedStrongs(db: Database): {
   greekAdded: number
   hebrewAdded: number
@@ -280,8 +286,7 @@ async function main() {
     throw new Error(`sources directory does not exist at ${SOURCES_DIR}`)
   }
 
-  await ensureFileDownloaded(GREEK_URL, GREEK_FILE)
-  await ensureFileDownloaded(HEBREW_URL, HEBREW_FILE)
+  await downloadStrongs()
 
   if (!existsSync(DB_PATH)) {
     throw new Error(`rhema.db does not exist at ${DB_PATH}. Run build:bible first.`)
