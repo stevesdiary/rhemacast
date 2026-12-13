@@ -17,7 +17,16 @@ rhema-bible = { path = "../bible" }
 regex = "1"
 
 # Optional heavy dependencies for real embedding / vector search
-ort = { version = "2.0.0-rc.12", optional = true }
+# Default features minus "copy-dylibs": its build script assumes Cargo's old
+# target layout and fails on Windows with current Rust (DirectML.dll copy).
+ort = { version = "2.0.0-rc.12", optional = true, default-features = false, features = [
+    "std",
+    "ndarray",
+    "tracing",
+    "download-binaries",
+    "tls-native",
+    "api-27",
+] }
 ndarray = { version = "0.16", optional = true }
 tokenizers = { version = "0.22", default-features = false, features = ["progressbar", "onig"], optional = true }
 bytemuck = { version = "1", features = ["derive"], optional = true }
