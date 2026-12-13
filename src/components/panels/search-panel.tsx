@@ -3,9 +3,9 @@ import { invoke } from "@tauri-apps/api/core"
 // Using native overflow-y-auto instead of Radix ScrollArea for reliable scrolling in flex layouts
 import { Button } from "@/components/ui/button"
 import {
-  getAutocompleteSuggestion,
   getTabNavigationResult,
   parseTypedReference,
+  resolveSearchInput,
 } from "@/lib/quick-search"
 import {
   Select,
@@ -16,8 +16,7 @@ import {
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import {
-  BookOpenIcon,
-  SparklesIcon,
+  SearchIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
@@ -37,8 +36,6 @@ import { isVerseQueueItem } from "@/types"
 import { Input } from "@/components/ui/input"
 import { searchContextWithFuse } from "@/lib/context-search"
 import { mark } from "@/lib/latency-marks"
-
-type SearchTab = "book" | "context"
 
 const RESULT_SOURCE_STYLES: Record<string, { text: string; label: string }> = {
   reference: { text: "text-amber-500", label: "Reference" },
@@ -118,10 +115,11 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
 let navSeq = 0
 
 export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
-  const [activeTab, setActiveTab] = useState<SearchTab>("book")
+  // Set when something else navigates the Bible (a detection, "Present"), so
+  // the chapter shows even though the box still holds a phrase.
+  const [resultsHidden, setResultsHidden] = useState(false)
   const [selectedBook, setSelectedBook] = useState<Book | null>(null)
   const [chapter, setChapter] = useState(1)
-  const [contextQuery, setContextQuery] = useState("")
 
   // EasyWorship-style autocomplete
   const [quickInput, setQuickInput] = useState("")
@@ -153,6 +151,14 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
   }, [queueItems])
 
   const selectedBookNumber = selectedBook?.book_number
+
+  // One box for both searches: null means the text is not a reference.
+  const reference = useMemo(
+    () => resolveSearchInput(quickInput, books),
+    [quickInput, books]
+  )
+  const phrase = reference ? "" : quickInput.trim()
+  const showResults = phrase !== "" && !resultsHidden
 
   // Load initial data and default to Genesis 1:1
   useEffect(() => {
@@ -240,7 +246,7 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
 
   const applyNavigationSelection = useCallback(
     (book: Book, navChapter: number) => {
-      setActiveTab("book")
+      setResultsHidden(true)
       setSelectedBook(book)
       setChapter(navChapter)
     },
@@ -297,7 +303,10 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
             if (present) void presentVerse(target)
             useBibleStore.getState().requestVerseReveal("center")
           }
-          panelRef.current?.focus()
+          const box = quickInputRef.current
+          if (!(box && document.activeElement === box && box.value)) {
+            panelRef.current?.focus()
+          }
         })
         .catch(console.error)
         .finally(() => {
@@ -349,11 +358,24 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
       if (isModalOpen) return
 
       // Don't intercept if focus is inside another specific pane
-      const isQueueActive = Boolean(activeElement?.closest('[data-slot="queue-panel"]'))
-      const isSongWorkAreaActive = Boolean(activeElement?.closest('[data-slot="song-work-area-panel"]'))
-      const isSongsSearchActive = Boolean(activeElement?.closest('[data-slot="songs-search-panel"]'))
-      const isLexiconActive = Boolean(activeElement?.closest('[data-slot="concordance-search-panel"]'))
-      if (isQueueActive || isSongWorkAreaActive || isSongsSearchActive || isLexiconActive) {
+      const isQueueActive = Boolean(
+        activeElement?.closest('[data-slot="queue-panel"]')
+      )
+      const isSongWorkAreaActive = Boolean(
+        activeElement?.closest('[data-slot="song-work-area-panel"]')
+      )
+      const isSongsSearchActive = Boolean(
+        activeElement?.closest('[data-slot="songs-search-panel"]')
+      )
+      const isLexiconActive = Boolean(
+        activeElement?.closest('[data-slot="concordance-search-panel"]')
+      )
+      if (
+        isQueueActive ||
+        isSongWorkAreaActive ||
+        isSongsSearchActive ||
+        isLexiconActive
+      ) {
         return
       }
 
@@ -362,7 +384,7 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
         return
       }
 
-      if (activeTab !== "book") return
+      if (showResults) return
 
       const isNavKey =
         e.key === "ArrowDown" ||
@@ -401,11 +423,10 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
 
     window.addEventListener("keydown", handleGlobalKeyDown)
     return () => window.removeEventListener("keydown", handleGlobalKeyDown)
-  }, [activeTab, chapter])
+  }, [showResults, chapter])
 
   // Context search — hybrid backend (vector + FTS5 BM25) as primary,
   // Fuse.js fallback when semantic model is not loaded.
-  const contextDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contextSearchRequestIdRef = useRef(0)
 
   const runContextSearch = useCallback(
@@ -483,90 +504,71 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
     []
   )
 
-  const handleContextSearch = useCallback(
-    (query: string) => {
-      setContextQuery(query)
-      if (contextDebounceRef.current) clearTimeout(contextDebounceRef.current)
-      if (query.length >= 5) {
-        const translationId = useBibleStore.getState().activeTranslationId
-        contextDebounceRef.current = setTimeout(() => {
-          runContextSearch(query, translationId).catch(console.error)
-        }, 280)
-      } else {
-        contextSearchRequestIdRef.current += 1
-        useBibleStore.getState().setSemanticResults([])
-      }
-    },
-    [runContextSearch]
-  )
-
   useEffect(() => {
-    if (activeTab !== "context" || contextQuery.length < 5) return
-    if (contextDebounceRef.current) clearTimeout(contextDebounceRef.current)
-    contextDebounceRef.current = setTimeout(() => {
-      runContextSearch(contextQuery, activeTranslationId).catch(console.error)
-    }, 120)
-  }, [activeTranslationId, activeTab, contextQuery, runContextSearch])
-
-  useEffect(() => {
-    return () => {
-      if (contextDebounceRef.current) clearTimeout(contextDebounceRef.current)
+    if (phrase.length < 5) {
+      contextSearchRequestIdRef.current += 1
+      useBibleStore.getState().setSemanticResults([])
+      return
     }
-  }, [])
+    const timer = setTimeout(() => {
+      runContextSearch(phrase, activeTranslationId).catch(console.error)
+    }, 280)
+    return () => clearTimeout(timer)
+  }, [phrase, activeTranslationId, runContextSearch])
 
-  // Derive autocomplete suggestion during render (no setState cascading)
-  const autocompleteResult = useMemo(
-    () => getAutocompleteSuggestion(quickInput, books),
-    [quickInput, books]
-  )
-  const quickSuggestion = autocompleteResult.suggestion
+  const quickSuggestion = reference?.suggestion ?? ""
 
   // Side effects only: navigation + verse loading
   useEffect(() => {
-    const result = autocompleteResult
+    const result = reference
+    if (!result?.matchedBook) return
+    const { matchedBook, chapter: toChapter, verse, stage } = result
 
-    if (result.matchedBook && result.chapter && result.verse) {
-      useBibleStore.getState().setPendingNavigation({
-        bookNumber: result.matchedBook.book_number,
-        chapter: result.chapter,
-        verse: result.verse,
-      })
+    // A bare book name may be the first word of a phrase ("am I my
+    // brother's keeper"), so wait for a pause before jumping there.
+    const timer = setTimeout(
+      () => {
+        if (toChapter && verse) {
+          useBibleStore.getState().setPendingNavigation({
+            bookNumber: matchedBook.book_number,
+            chapter: toChapter,
+            verse,
+          })
 
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (
-            quickInputRef.current &&
-            document.activeElement !== quickInputRef.current
-          ) {
-            quickInputRef.current.focus()
-          }
-        })
-      })
-    }
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (
+                quickInputRef.current &&
+                document.activeElement !== quickInputRef.current
+              ) {
+                quickInputRef.current.focus()
+              }
+            })
+          })
+        }
 
-    if (
-      (result.stage === "chapter" || result.stage === "verse") &&
-      result.matchedBook &&
-      result.chapter
-    ) {
-      invoke<Verse[]>("get_chapter", {
-        translationId: activeTranslationId,
-        bookNumber: result.matchedBook.book_number,
-        chapter: result.chapter,
-      })
-        .then((verses) => {
-          setQuickVersesList(verses)
-          setShowQuickVerses(true)
-        })
-        .catch(console.error)
-    }
-  }, [autocompleteResult, activeTranslationId])
+        if ((stage === "chapter" || stage === "verse") && toChapter) {
+          invoke<Verse[]>("get_chapter", {
+            translationId: activeTranslationId,
+            bookNumber: matchedBook.book_number,
+            chapter: toChapter,
+          })
+            .then((verses) => {
+              setQuickVersesList(verses)
+              setShowQuickVerses(true)
+            })
+            .catch(console.error)
+        }
+      },
+      stage === "book" ? 300 : 0
+    )
+    return () => clearTimeout(timer)
+  }, [reference, activeTranslationId])
 
   // Derive dropdown visibility: only show when autocomplete stage is chapter/verse
   const shouldShowVerseDropdown =
     showQuickVerses &&
-    (autocompleteResult.stage === "chapter" ||
-      autocompleteResult.stage === "verse")
+    (reference?.stage === "chapter" || reference?.stage === "verse")
 
   const handleQuickKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -585,7 +587,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
       // Enter commits the typed reference: send it live and clear the input
       if (e.key === "Enter") {
         e.preventDefault()
-        const result = autocompleteResult
+        const result = reference
+        if (!result) return // a phrase: its results are already listed
         if (result.matchedBook && result.chapter && result.verse) {
           const { isLive, autoLive } = useBroadcastStore.getState()
           const shouldPresent = Boolean(isLive && autoLive)
@@ -609,7 +612,7 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
         return
       }
     },
-    [quickInput, quickSuggestion, autocompleteResult]
+    [quickInput, quickSuggestion, reference]
   )
 
   const handleQuickVerseClick = useCallback((verse: Verse) => {
@@ -632,188 +635,104 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
       tabIndex={0}
       className={cn(
         "flex min-h-0 flex-1 flex-col overflow-hidden outline-none",
-        embedded
-          ? "h-full w-full"
-          : "rounded-lg border border-border bg-card"
+        embedded ? "h-full w-full" : "rounded-lg border border-border bg-card"
       )}
     >
-      {/* STICKY: Tab row + search input */}
-      <div className="flex min-h-11 shrink-0 items-center gap-0 border-b border-border">
-        <div className="flex items-center gap-1 px-3 py-1.5">
-          <button
-            data-tour="book-search"
-            onClick={() => setActiveTab("book")}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-              activeTab === "book"
-                ? "border-lime-500/50 bg-lime-500/15"
-                : "border-border text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <BookOpenIcon
-              className={cn(
-                "size-3.5",
-                activeTab === "book" ? "text-lime-400" : "text-muted-foreground"
-              )}
-            />
-            Book search
-          </button>
-          <button
-            data-tour="context-search"
-            onClick={() => {
-              setActiveTab("context")
-              setContextQuery("")
-            }}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-              activeTab === "context"
-                ? "border-lime-500/50 bg-lime-500/15"
-                : "border-border bg-background text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <SparklesIcon
-              className={cn(
-                "size-3.5",
-                activeTab === "context"
-                  ? "text-lime-400"
-                  : "text-muted-foreground"
-              )}
-            />
-            Context search
-          </button>
-        </div>
-
-        {activeTab === "book" ? (
-          <div className="flex flex-1 items-center gap-2 pr-3">
-            {/* EasyWorship-style autocomplete */}
-            <div className="relative flex-1">
-              {/* Suggestion overlay */}
-              {quickSuggestion && quickSuggestion !== quickInput && (
-                <div className="pointer-events-none absolute inset-0 z-10 flex items-center px-3">
-                  <span className="text-xs font-normal">
-                    <span className="text-foreground">{quickInput}</span>
-                    <span className="text-gray-500 dark:text-gray-400">
-                      {quickSuggestion.slice(quickInput.length)}
-                    </span>
+      {/* STICKY: search input */}
+      <div className="flex min-h-11 shrink-0 items-center border-b border-border">
+        <div className="flex flex-1 items-center gap-2 px-3">
+          {/* EasyWorship-style autocomplete */}
+          <div className="relative flex-1">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            {/* Suggestion overlay */}
+            {quickSuggestion && quickSuggestion !== quickInput && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center pr-3 pl-7">
+                <span className="text-xs font-normal">
+                  <span className="text-foreground">{quickInput}</span>
+                  <span className="text-gray-500 dark:text-gray-400">
+                    {quickSuggestion.slice(quickInput.length)}
                   </span>
-                </div>
-              )}
+                </span>
+              </div>
+            )}
 
-              {/* Actual input */}
-              <Input
-                ref={quickInputRef}
-                data-tour="quick-nav"
-                value={quickInput}
-                onChange={(e) => setQuickInput(e.target.value)}
-                onKeyDown={handleQuickKeyDown}
-                placeholder="Type: J → John 3:16"
-                className={cn(
-                  "relative h-7 bg-background text-xs",
-                  quickSuggestion && quickSuggestion !== quickInput
-                    ? "text-transparent"
-                    : ""
-                )}
-                style={
-                  quickSuggestion && quickSuggestion !== quickInput
-                    ? {
-                        caretColor: "var(--foreground)",
-                      }
-                    : undefined
-                }
-              />
-
-              {/* Verse dropdown */}
-              {shouldShowVerseDropdown && quickVersesList.length > 0 && (
-                <div className="absolute top-full right-0 left-0 z-50 mt-1 max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg">
-                  <div className="p-1">
-                    {quickVersesList.map((verse) => (
-                      <button
-                        key={verse.id}
-                        onClick={() => handleQuickVerseClick(verse)}
-                        className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground"
-                      >
-                        <span className="w-6 shrink-0 text-right font-semibold text-primary">
-                          {verse.verse}
-                        </span>
-                        <span className="line-clamp-1 flex-1 text-muted-foreground">
-                          {verse.text}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <Select
-              value={String(activeTranslationId)}
-              onValueChange={async (v) => {
-                const id = Number(v)
-                try {
-                  await invoke("set_active_translation", { translationId: id })
-                  useBibleStore.getState().setActiveTranslation(id)
-                } catch (err) {
-                  console.error(err)
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 w-[72px] shrink-0 text-xs"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {translations.map((t) => (
-                  <SelectItem key={t.id} value={String(t.id)}>
-                    {t.abbreviation}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <div className="flex flex-1 items-center gap-2 pr-3">
+            {/* Actual input */}
             <Input
-              placeholder="Search verse text..."
-              value={contextQuery}
-              onChange={(e) => handleContextSearch(e.target.value)}
-              className="h-7 flex-1 text-xs"
-            />
-            <Select
-              value={String(activeTranslationId)}
-              onValueChange={async (v) => {
-                const id = Number(v)
-                try {
-                  await invoke("set_active_translation", { translationId: id })
-                  useBibleStore.getState().setActiveTranslation(id)
-                } catch (err) {
-                  console.error(err)
-                }
+              ref={quickInputRef}
+              data-tour="quick-nav"
+              value={quickInput}
+              onChange={(e) => {
+                setQuickInput(e.target.value)
+                setResultsHidden(false)
               }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 w-[72px] shrink-0 text-xs"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {translations.map((t) => (
-                  <SelectItem key={t.id} value={String(t.id)}>
-                    {t.abbreviation}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onKeyDown={handleQuickKeyDown}
+              placeholder="John 3:16, or words like: do not be afraid"
+              className={cn(
+                "relative h-7 bg-background pl-7 text-xs",
+                quickSuggestion && quickSuggestion !== quickInput
+                  ? "text-transparent"
+                  : ""
+              )}
+              style={
+                quickSuggestion && quickSuggestion !== quickInput
+                  ? {
+                      caretColor: "var(--foreground)",
+                    }
+                  : undefined
+              }
+            />
+
+            {/* Verse dropdown */}
+            {shouldShowVerseDropdown && quickVersesList.length > 0 && (
+              <div className="absolute top-full right-0 left-0 z-50 mt-1 max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg">
+                <div className="p-1">
+                  {quickVersesList.map((verse) => (
+                    <button
+                      key={verse.id}
+                      onClick={() => handleQuickVerseClick(verse)}
+                      className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground"
+                    >
+                      <span className="w-6 shrink-0 text-right font-semibold text-primary">
+                        {verse.verse}
+                      </span>
+                      <span className="line-clamp-1 flex-1 text-muted-foreground">
+                        {verse.text}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        )}
+
+          <Select
+            value={String(activeTranslationId)}
+            onValueChange={async (v) => {
+              const id = Number(v)
+              try {
+                await invoke("set_active_translation", { translationId: id })
+                useBibleStore.getState().setActiveTranslation(id)
+              } catch (err) {
+                console.error(err)
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="h-7 w-[72px] shrink-0 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {translations.map((t) => (
+                <SelectItem key={t.id} value={String(t.id)}>
+                  {t.abbreviation}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
-      {/* Quick nav tab */}
-
-      {/* Book search tab */}
-      {activeTab === "book" && (
+      {/* Chapter view */}
+      {!showResults && (
         <>
           {/* STICKY: Chapter header */}
 
@@ -951,16 +870,16 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
         </>
       )}
 
-      {/* Context search tab — semantic AI search */}
-      {activeTab === "context" && (
+      {/* Context results */}
+      {showResults && (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex flex-col gap-0 p-2">
-            {contextQuery.length < 5 && (
+            {phrase.length < 5 && (
               <p className="p-4 text-center text-xs text-muted-foreground">
-                Search by meaning — type a phrase, paraphrase, or topic...
+                Keep typing to search by context...
               </p>
             )}
-            {contextQuery.length >= 5 && semanticResults.length === 0 && (
+            {phrase.length >= 5 && semanticResults.length === 0 && (
               <p className="p-4 text-center text-xs text-muted-foreground">
                 No results found
               </p>
@@ -1010,10 +929,7 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
                   <ResultSourceBadges result={result} />
                 </div>
                 <p className="flex-1 text-xs leading-relaxed text-muted-foreground">
-                  <HighlightedText
-                    text={result.verse_text}
-                    query={contextQuery}
-                  />
+                  <HighlightedText text={result.verse_text} query={phrase} />
                 </p>
                 {queuedVerseKeys.has(
                   `${result.book_number}:${result.chapter}:${result.verse}`

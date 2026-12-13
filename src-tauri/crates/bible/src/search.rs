@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use rusqlite::Connection;
@@ -21,6 +21,26 @@ pub struct Bm25Result {
     /// scripture; fusion gives these hits priority.
     pub phrase_match: bool,
 }
+
+/// A verse sharing several significant words with what the speaker has been
+/// saying, even when the words are scattered and not a quote.
+pub struct SubjectHit {
+    pub book_number: i32,
+    pub chapter: i32,
+    pub verse: i32,
+    /// 0..=1: how much of the speaker's most telling words the verse holds.
+    pub coverage: f64,
+}
+
+/// Unique verse references in a full Bible; the base for word-rarity weights.
+const VERSE_COUNT: f64 = 31_102.0;
+
+/// A verse must hold at least this many different terms to be suggested.
+const SUBJECT_MIN_TERMS: u32 = 3;
+
+/// Coverage is measured against this many of the rarest spoken terms, so a
+/// long stretch of speech does not make every verse look weak.
+const SUBJECT_IDEAL_TERMS: usize = 4;
 
 // ── Stop words ──────────────────────────────────────────────────────
 
@@ -50,6 +70,30 @@ static STOP_WORD_SET: LazyLock<HashSet<&str>> = LazyLock::new(|| {
 
 fn is_stop_word(word: &str) -> bool {
     STOP_WORD_SET.contains(word.to_lowercase().as_str())
+}
+
+/// Words that carry no subject: grammar words and pulpit filler.
+const FILLER: &str = "a about after again all also am amen an and another any anybody anyone \
+are aren't around as ask at away back be because been before being believe bible brother but \
+by came can cannot can't chapter church come comes coming could day did didn't do does doesn't \
+doing done don't down even ever every everybody everyone everything exactly first for from get gets \
+getting give gives go goes going gonna good got had has have haven't having he hear her here \
+he's him his how i if i'll i'm in into is isn't it it's i've just know let let's like listen \
+little look lot made make makes man many matter may maybe me mean might more morning most \
+much must my myself need never new no not now of off oh okay on once one only or other our \
+out over own people please put read really right said same say saying says see she should \
+sister so some somebody someone something sometimes still such take tell telling tells than \
+thank that that's the thee their them then there there's these they thing things think this \
+those thou though through thy time today told too turn two unto up us use verse very want \
+wants was way we week well we're went were what when where whether which while who why will \
+with without won't word would yes yet you your you're yourself";
+
+static FILLER_SET: LazyLock<HashSet<&str>> =
+    LazyLock::new(|| FILLER.split_whitespace().collect());
+
+/// True for grammar words and pulpit filler, and anything under three letters.
+pub fn is_filler(word: &str) -> bool {
+    word.len() < 3 || FILLER_SET.contains(word.to_lowercase().as_str())
 }
 
 // ── FTS5 query builders ─────────────────────────────────────────────
@@ -358,13 +402,11 @@ impl BibleDb {
             return Ok(vec![]);
         }
 
-        let is_valid_window = |window: &[String]| -> bool {
-            let sig_count = window
-                .iter()
-                .filter(|w| !is_stop_word(w) && w.len() >= 2)
-                .count();
-            sig_count >= 2 || window.iter().any(|w| !is_stop_word(w) && w.len() >= 6)
-        };
+        // Ordinary speech ("after that the", "we are so") occurs somewhere in
+        // eleven translations; only content words make a run worth matching.
+        let content_words = |window: &[String]| window.iter().filter(|w| !is_filler(w)).count();
+        let is_valid_window =
+            |window: &[String]| content_words(window) >= if window.len() >= 5 { 1 } else { 2 };
 
         let mut windows_by_size: Vec<(usize, Vec<Vec<String>>)> = Vec::new();
         for &size in &[5, 4, 3] {
@@ -415,12 +457,13 @@ impl BibleDb {
                     break;
                 }
                 for window in windows {
+                    // Quoted: a bare apostrophe ("don't") is an FTS5 syntax error.
                     let sig_words: Vec<String> = window
                         .iter()
                         .filter(|w| !is_stop_word(w) && w.len() >= 2)
-                        .cloned()
+                        .map(|w| format!("\"{w}\""))
                         .collect();
-                    if sig_words.len() >= 3 {
+                    if sig_words.len() >= 3 && content_words(window) >= 3 {
                         let and_q = sig_words.join(" ");
                         let hits = run_fts_query(&conn, &and_q, fetch_limit)?;
                         all_results.extend(hits);
@@ -438,6 +481,90 @@ impl BibleDb {
             results.len()
         );
         Ok(results)
+    }
+
+    /// Find verses by a combination of words, in any order and any distance
+    /// apart. `terms` are `(word stem, weight)` pairs; each is matched as a
+    /// prefix. A verse scores the sum of `weight × rarity` of the terms found
+    /// in one of its English translations.
+    ///
+    /// # Panics
+    ///
+    /// Never; a poisoned lock is returned as an error.
+    pub fn search_verses_by_terms(
+        &self,
+        terms: &[(String, f64)],
+        limit: usize,
+    ) -> Result<Vec<SubjectHit>, BibleError> {
+        struct Row {
+            key: (i32, i32, i32),
+            score: f64,
+            matched: u32,
+            length: i64,
+        }
+
+        let conn = self.conn.lock().map_err(|e| BibleError::Internal(e.to_string()))?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT v.id, v.book_number, v.chapter, v.verse, LENGTH(v.text) \
+             FROM verses_fts fts \
+             JOIN verses v ON v.rowid = fts.rowid \
+             JOIN translations t ON v.translation_id = t.id \
+             WHERE fts.text MATCH ?1 AND t.language = 'en'",
+        )?;
+
+        let mut rows: HashMap<i64, Row> = HashMap::new();
+        let mut weights = Vec::with_capacity(terms.len());
+        for (term, weight) in terms {
+            let query = format!("\"{}\"*", clean_word(term));
+            let hits = stmt
+                .query_map([query], |r| {
+                    Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?), r.get::<_, i64>(4)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            let verses: HashSet<(i32, i32, i32)> = hits.iter().map(|h| h.1).collect();
+            if verses.is_empty() {
+                continue;
+            }
+            #[expect(clippy::cast_precision_loss, reason = "verse counts are small")]
+            let value = weight * (VERSE_COUNT / verses.len() as f64).ln().max(0.0);
+            weights.push(value);
+            for (id, key, length) in hits {
+                let row = rows.entry(id).or_insert(Row { key, score: 0.0, matched: 0, length });
+                row.score += value;
+                row.matched += 1;
+            }
+        }
+
+        weights.sort_by(|a, b| b.total_cmp(a));
+        let ideal: f64 = weights.iter().take(SUBJECT_IDEAL_TERMS).sum();
+        if ideal <= 0.0 {
+            return Ok(vec![]);
+        }
+
+        // Best translation per verse. Long verses collect words by chance, so
+        // length costs a little in the ordering.
+        let mut best: HashMap<(i32, i32, i32), (f64, f64)> = HashMap::new();
+        for row in rows.values().filter(|r| r.matched >= SUBJECT_MIN_TERMS) {
+            #[expect(clippy::cast_precision_loss, reason = "verse length is small")]
+            let rank = row.score / (1.0 + (row.length.saturating_sub(120)) .max(0) as f64 / 600.0);
+            let entry = best.entry(row.key).or_insert((rank, row.score));
+            if rank > entry.0 {
+                *entry = (rank, row.score);
+            }
+        }
+
+        let mut ranked: Vec<_> = best.into_iter().collect();
+        ranked.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0).then_with(|| a.0.cmp(&b.0)));
+        Ok(ranked
+            .into_iter()
+            .take(limit)
+            .map(|((book_number, chapter, verse), (_, score))| SubjectHit {
+                book_number,
+                chapter,
+                verse,
+                coverage: (score / ideal).min(1.0),
+            })
+            .collect())
     }
 
     pub fn search_books(&self, query: &str) -> Result<Vec<Book>, BibleError> {
@@ -701,6 +828,12 @@ mod tests {
         let db = test_db();
         let results = db.search_verses_for_transcript("God loved", 5).unwrap();
         assert!(results.is_empty(), "Expected 0 results for 2-word input");
+    }
+
+    #[test]
+    fn search_transcript_survives_apostrophes() {
+        let db = test_db();
+        assert!(db.search_verses_for_transcript("Let's don't condemn the world", 5).is_ok());
     }
 
     #[test]

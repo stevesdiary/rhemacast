@@ -23,28 +23,10 @@ export const TUTORIAL_STEPS: Step[] = [
   },
   {
     ...STEP_DEFAULTS,
-    target: '[data-tour="book-search"]',
-    title: "Book Search",
-    content:
-      "Look up any verse by book, chapter, and number. Switch translations from the dropdown.",
-    placement: "bottom",
-    spotlightPadding: 2,
-  },
-  {
-    ...STEP_DEFAULTS,
-    target: '[data-tour="context-search"]',
-    title: "Context Search",
-    content:
-      "Search by phrase or topic. Rhema uses AI to find matching verses.",
-    placement: "bottom",
-    spotlightPadding: 2,
-  },
-  {
-    ...STEP_DEFAULTS,
     target: '[data-tour="quick-nav"]',
-    title: "Quick Navigation",
+    title: "Bible Search",
     content:
-      "Type to instantly navigate: 'J' → 'Joshua' or '1 J' → '1 John', press Tab to advance stages, then type chapter and verse.",
+      "One box for everything. Type a reference ('J' → 'Joshua', '1 J' → '1 John', Tab to advance) to jump there, or type a phrase or topic to find matching verses.",
     placement: "bottom",
     spotlightPadding: 2,
   },

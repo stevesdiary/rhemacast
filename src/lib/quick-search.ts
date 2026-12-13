@@ -204,6 +204,33 @@ export function parseTypedReference(
 }
 
 /**
+ * Decide what the single search box holds. Returns the reference being typed
+ * ("J", "john 3:", "1 cor 13 4"), or null when the text is wording to search
+ * for by context. Book names that are also words ("job", "mark") count as a
+ * reference only while nothing but a chapter/verse follows them.
+ */
+export function resolveSearchInput(
+  input: string,
+  books: Book[]
+): AutocompleteResult | null {
+  if (!input.trim()) return { suggestion: "", stage: "none" }
+
+  const typed = parseTypedReference(input, books)
+  if (typed) {
+    return {
+      suggestion: "",
+      matchedBook: typed.book,
+      chapter: typed.chapter,
+      verse: typed.verse,
+      stage: "complete",
+    }
+  }
+
+  const result = getAutocompleteSuggestion(input, books)
+  return result.matchedBook ? result : null
+}
+
+/**
  * Determine what should happen when Tab/Arrow-Right is pressed
  */
 export function getTabNavigationResult(

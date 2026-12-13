@@ -1,0 +1,461 @@
+{
+ "description": "Sermon-style speech for tests/subject_accuracy.rs. Each case is consecutive transcript chunks. accept = [book, chapter, verse].",
+ "cases": [
+  {
+   "name": "fear",
+   "chunks": [
+    "when you are afraid remember God has not left you",
+    "I am telling somebody he is with you he will strengthen you and help you"
+   ],
+   "accept": [
+    [
+     23,
+     41,
+     10
+    ],
+    [
+     5,
+     31,
+     6
+    ],
+    [
+     5,
+     31,
+     8
+    ],
+    [
+     6,
+     1,
+     9
+    ]
+   ]
+  },
+  {
+   "name": "worry",
+   "chunks": [
+    "stop being anxious about everything",
+    "instead bring your requests to God in prayer with thanksgiving",
+    "and his peace will guard your heart and your mind"
+   ],
+   "accept": [
+    [
+     50,
+     4,
+     6
+    ],
+    [
+     50,
+     4,
+     7
+    ]
+   ]
+  },
+  {
+   "name": "cast cares",
+   "chunks": [
+    "you have been carrying that burden too long",
+    "cast all your worries on him because he cares for you"
+   ],
+   "accept": [
+    [
+     60,
+     5,
+     7
+    ],
+    [
+     19,
+     55,
+     22
+    ]
+   ]
+  },
+  {
+   "name": "waiting",
+   "chunks": [
+    "some of you are tired and weary",
+    "but those who wait on the Lord their strength is going to be renewed",
+    "you will soar like an eagle run and not faint"
+   ],
+   "accept": [
+    [
+     23,
+     40,
+     31
+    ]
+   ]
+  },
+  {
+   "name": "healing",
+   "chunks": [
+    "by the wounds of Jesus you are healed",
+    "he was pierced for our transgressions and crushed for our sins"
+   ],
+   "accept": [
+    [
+     23,
+     53,
+     5
+    ],
+    [
+     60,
+     2,
+     24
+    ]
+   ]
+  },
+  {
+   "name": "new creation",
+   "chunks": [
+    "if anybody is in Christ that person is a new creation",
+    "the old life has gone and the new has come"
+   ],
+   "accept": [
+    [
+     47,
+     5,
+     17
+    ]
+   ]
+  },
+  {
+   "name": "plans",
+   "chunks": [
+    "God knows the plans he has for you",
+    "plans to prosper you and not to harm you",
+    "to give you a future and a hope"
+   ],
+   "accept": [
+    [
+     24,
+     29,
+     11
+    ]
+   ]
+  },
+  {
+   "name": "tithe",
+   "chunks": [
+    "bring the whole tithe into the storehouse",
+    "and see if I will not open the windows of heaven and pour out blessing"
+   ],
+   "accept": [
+    [
+     39,
+     3,
+     10
+    ]
+   ]
+  },
+  {
+   "name": "faith",
+   "chunks": [
+    "faith is being confident of what we hope for",
+    "and certain of the things we cannot see"
+   ],
+   "accept": [
+    [
+     58,
+     11,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "confess",
+   "chunks": [
+    "if we confess our sins",
+    "he is faithful to forgive us and cleanse us from all unrighteousness"
+   ],
+   "accept": [
+    [
+     62,
+     1,
+     9
+    ]
+   ]
+  },
+  {
+   "name": "love of God",
+   "chunks": [
+    "God showed how much he loves us",
+    "while we were still sinners Christ died for us"
+   ],
+   "accept": [
+    [
+     45,
+     5,
+     8
+    ]
+   ]
+  },
+  {
+   "name": "rest",
+   "chunks": [
+    "come to Jesus if you are tired and carrying a heavy load",
+    "he said I will give you rest"
+   ],
+   "accept": [
+    [
+     40,
+     11,
+     28
+    ]
+   ]
+  },
+  {
+   "name": "seek kingdom",
+   "chunks": [
+    "put the kingdom of God first and his righteousness",
+    "and all these other things will be added to you"
+   ],
+   "accept": [
+    [
+     40,
+     6,
+     33
+    ],
+    [
+     42,
+     12,
+     31
+    ]
+   ]
+  },
+  {
+   "name": "weapon",
+   "chunks": [
+    "I decree tonight that no weapon the enemy has formed against you",
+    "is going to prosper"
+   ],
+   "accept": [
+    [
+     23,
+     54,
+     17
+    ]
+   ]
+  },
+  {
+   "name": "armour",
+   "chunks": [
+    "you need to put on the full armour of God",
+    "so you can stand against the schemes of the devil"
+   ],
+   "accept": [
+    [
+     49,
+     6,
+     11
+    ],
+    [
+     49,
+     6,
+     13
+    ]
+   ]
+  },
+  {
+   "name": "trust",
+   "chunks": [
+    "don't lean on your own understanding",
+    "trust God with your whole heart and he will direct your path"
+   ],
+   "accept": [
+    [
+     20,
+     3,
+     5
+    ],
+    [
+     20,
+     3,
+     6
+    ]
+   ]
+  },
+  {
+   "name": "shepherd",
+   "chunks": [
+    "the Lord takes care of me like a shepherd",
+    "I lack nothing he makes me lie down in green pastures"
+   ],
+   "accept": [
+    [
+     19,
+     23,
+     1
+    ],
+    [
+     19,
+     23,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "spirit not fear",
+   "chunks": [
+    "God did not give us a spirit of fear",
+    "he gave us power and love and a sound mind"
+   ],
+   "accept": [
+    [
+     55,
+     1,
+     7
+    ]
+   ]
+  },
+  {
+   "name": "renew mind",
+   "chunks": [
+    "stop copying the pattern of this world",
+    "let God transform you by renewing your mind"
+   ],
+   "accept": [
+    [
+     45,
+     12,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "sowing",
+   "chunks": [
+    "whatever seed a man sows",
+    "that is exactly the harvest he is going to reap"
+   ],
+   "accept": [
+    [
+     48,
+     6,
+     7
+    ]
+   ]
+  },
+  {
+   "name": "forgive others",
+   "chunks": [
+    "if you refuse to forgive other people their trespasses",
+    "your heavenly Father will not forgive you"
+   ],
+   "accept": [
+    [
+     40,
+     6,
+     15
+    ],
+    [
+     41,
+     11,
+     26
+    ]
+   ]
+  },
+  {
+   "name": "trials joy",
+   "chunks": [
+    "count it joy when you face trials of many kinds",
+    "the testing of your faith produces patience and perseverance"
+   ],
+   "accept": [
+    [
+     59,
+     1,
+     2
+    ],
+    [
+     59,
+     1,
+     3
+    ]
+   ]
+  },
+  {
+   "name": "ask seek",
+   "chunks": [
+    "keep asking and it will be given to you",
+    "keep seeking and you will find keep knocking and the door will be opened"
+   ],
+   "accept": [
+    [
+     40,
+     7,
+     7
+    ],
+    [
+     42,
+     11,
+     9
+    ]
+   ]
+  },
+  {
+   "name": "tongue",
+   "chunks": [
+    "there is power in your tongue",
+    "death and life are in the words you speak"
+   ],
+   "accept": [
+    [
+     20,
+     18,
+     21
+    ]
+   ]
+  },
+  {
+   "name": "broken heart",
+   "chunks": [
+    "maybe your heart is broken",
+    "the Lord is close to the brokenhearted and saves those crushed in spirit"
+   ],
+   "accept": [
+    [
+     19,
+     34,
+     18
+    ],
+    [
+     19,
+     147,
+     3
+    ]
+   ]
+  }
+ ],
+ "silent": [
+  [
+   "good morning church we are so glad that everyone could come out today"
+  ],
+  [
+   "please remember the youth meeting is on Saturday at four o'clock",
+   "bring a friend and some snacks"
+  ],
+  [
+   "can the ushers come forward and help people find a seat"
+  ],
+  [
+   "I was driving to work the other day and my car just stopped in traffic"
+  ],
+  [
+   "turn to your neighbour and tell them you look good today"
+  ],
+  [
+   "the parking lot behind the building will be closed next week for repairs"
+  ],
+  [
+   "my wife and I have been married for twenty years and she still laughs at me"
+  ],
+  [
+   "let us give a warm welcome to our visitors please stand up and wave"
+  ],
+  [
+   "if you are watching online type your name in the chat so we can greet you"
+  ],
+  [
+   "we will take a short break and after that the choir will minister to us"
+  ]
+ ]
+}
