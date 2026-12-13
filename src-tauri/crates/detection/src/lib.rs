@@ -23,6 +23,7 @@ pub mod semantic;
 pub mod merger;
 pub mod pipeline;
 pub mod sentence_buffer;
+pub mod topic;
 pub mod reading_mode;
 pub mod concordance;
 

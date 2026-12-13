@@ -34,6 +34,8 @@ pub(crate) fn truncate_safe(s: &str, max_bytes: usize) -> &str {
     &s[..end]
 }
 use rhema_audio::{AudioConfig, AudioFrame};
+use rhema_detection::fusion::VerseKey;
+use rhema_detection::topic::{suggest, TopicWindow};
 use rhema_stt::{DeepgramClient, SttConfig, SttProvider, TranscriptEvent};
 
 /// Start the full audio-capture-to-transcription pipeline.
@@ -369,6 +371,8 @@ pub async fn start_transcription(
     let det_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut last_partial = String::new();
+        // Remembers the last few sentences for subject detection.
+        let topic = std::sync::Arc::new(Mutex::new(TopicWindow::default()));
         while let Some((transcript, is_final)) = detect_rx.recv().await {
             if is_final {
                 last_partial.clear();
@@ -379,6 +383,7 @@ pub async fn start_transcription(
                 last_partial = transcript.clone();
             }
             let app_clone = det_app.clone();
+            let topic = topic.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 log::info!(
                     "[LAT] worker start t={} final={is_final} {:?}",
@@ -394,7 +399,12 @@ pub async fn start_transcription(
                 if direct_found {
                     log::info!("[DET-SEMANTIC] Skipped — utterance is a spoken reference");
                 } else {
-                    run_semantic_detection(&app_clone, &transcript);
+                    match topic.lock() {
+                        Ok(mut window) => {
+                            run_semantic_detection(&app_clone, &transcript, &mut window);
+                        }
+                        Err(e) => log::error!("[DET-SEMANTIC] Topic lock poisoned: {e}"),
+                    }
                 }
             })
             .await;
@@ -645,94 +655,78 @@ fn run_concordance_detection(app: &AppHandle, transcript: &str) {
     }
 }
 
-/// Run 3-to-5 word window matching against the Bible database.
-/// Matches exact phrases (5, 4, 3 words) and tight 3-5 word window co-occurrences.
-/// Omits loose single-word OR search to prevent false positives on conversational speech.
-fn run_semantic_detection(app: &AppHandle, transcript: &str) {
+/// Suggest verses for what the preacher is saying: quoted wording first, then
+/// verses fitting the subject of the last few sentences.
+fn run_semantic_detection(app: &AppHandle, transcript: &str, window: &mut TopicWindow) {
     let t0 = std::time::Instant::now();
-    log::info!("[DET-SEMANTIC] Running 3-5 word matching on: {:?}", truncate_safe(transcript, 80));
+    window.push(transcript, t0);
 
-    // FTS5 3-5 word window search (~2-5ms)
-    let fts_results = {
-        let managed: State<'_, Mutex<AppState>> = app.state();
-        let Ok(app_state) = managed.lock() else {
-            log::error!("Failed to lock AppState for FTS5");
+    // Meaning-based hits; empty (and instant) unless the embedding index is
+    // installed. The pipeline lock is released before AppState is taken.
+    let meaning: Vec<(i64, f64)> = {
+        let managed: State<'_, Mutex<rhema_detection::DetectionPipeline>> = app.state();
+        let Ok(mut pipeline) = managed.lock() else {
+            log::error!("[DET-SEMANTIC] Failed to lock DetectionPipeline");
             return;
         };
-        app_state.bible_db.as_ref().and_then(|db| {
-            db.search_verses_for_transcript(transcript, 10).ok()
-        })
+        pipeline.semantic_search(&window.text(), 20)
     };
 
-    let Some(fts) = fts_results else {
-        log::info!("[DET-SEMANTIC] No FTS5 results");
-        return;
-    };
-    if fts.is_empty() {
-        log::info!("[DET-SEMANTIC] No FTS5 results");
-        return;
-    }
-
-    // Build results directly from FTS5 hits — no ONNX, no vector search.
-    // Resolve verse text from DB for each FTS5 hit.
     let managed: State<'_, Mutex<AppState>> = app.state();
     let Ok(app_state) = managed.lock() else {
-        log::error!("Failed to lock AppState for verse resolution");
+        log::error!("[DET-SEMANTIC] Failed to lock AppState");
+        return;
+    };
+    let Some(db) = app_state.bible_db.as_ref() else {
         return;
     };
 
-    use rhema_detection::fusion::{FTS5_CONFIDENCE_DECAY, FTS5_MIN_CONFIDENCE};
-
-    let results: Vec<super::detection::DetectionResult> = fts
-        .iter()
-        .enumerate()
-        .filter_map(|(rank, hit)| {
-            #[expect(clippy::cast_precision_loss, reason = "rank is small")]
-            let base_confidence = if hit.phrase_match { 0.85 } else { 0.70 };
-            let confidence = (base_confidence - (rank as f64 * FTS5_CONFIDENCE_DECAY))
-                .max(FTS5_MIN_CONFIDENCE);
-
-            // Resolve verse text from active translation
-            let verse_text = app_state.bible_db.as_ref()
-                .and_then(|db| {
-                    db.get_verse(
-                        app_state.active_translation_id,
-                        hit.book_number,
-                        hit.chapter,
-                        hit.verse,
-                    ).ok().flatten()
-                })
-                .map(|v| v.text)
-                .unwrap_or_default();
-
-            Some(super::detection::DetectionResult {
-                verse_ref: format!("{} {}:{}", hit.book_name, hit.chapter, hit.verse),
-                verse_text,
-                book_name: hit.book_name.clone(),
-                book_number: hit.book_number,
-                chapter: hit.chapter,
-                verse: hit.verse,
-                confidence,
-                source: "semantic".to_string(),
-                auto_queued: false,
-                transcript_snippet: truncate_safe(transcript, 100).to_string(),
-                is_chapter_only: false,
-            })
+    let meaning: Vec<(VerseKey, f64)> = meaning
+        .into_iter()
+        .filter_map(|(id, similarity)| {
+            let v = db.get_verse_by_id(id).ok().flatten()?;
+            let key = VerseKey { book_number: v.book_number, chapter: v.chapter, verse: v.verse };
+            Some((key, similarity))
         })
         .collect();
 
+    let results: Vec<super::detection::DetectionResult> =
+        suggest(db, transcript, window, &meaning, 5)
+            .into_iter()
+            .filter_map(|s| {
+                let v = db
+                    .get_verse(
+                        app_state.active_translation_id,
+                        s.key.book_number,
+                        s.key.chapter,
+                        s.key.verse,
+                    )
+                    .ok()
+                    .flatten()?;
+                Some(super::detection::DetectionResult {
+                    verse_ref: format!("{} {}:{}", v.book_name, v.chapter, v.verse),
+                    verse_text: v.text,
+                    book_name: v.book_name,
+                    book_number: v.book_number,
+                    chapter: v.chapter,
+                    verse: v.verse,
+                    confidence: s.confidence,
+                    source: "semantic".to_string(),
+                    auto_queued: false,
+                    transcript_snippet: truncate_safe(transcript, 100).to_string(),
+                    is_chapter_only: false,
+                })
+            })
+            .collect();
+    drop(app_state);
+
     if results.is_empty() {
-        log::info!("[DET-SEMANTIC] No detections");
+        log::info!("[DET-SEMANTIC] No detections ({:?})", t0.elapsed());
         return;
     }
-
     for r in &results {
-        log::info!(
-            "[DET-SEMANTIC] Found: {} ({:.0}% {}) auto_q={}",
-            r.verse_ref, r.confidence * 100.0, r.source, r.auto_queued
-        );
+        log::info!("[DET-SEMANTIC] Found: {} ({:.0}%)", r.verse_ref, r.confidence * 100.0);
     }
-    drop(app_state);
     log::info!(
         "[LAT] emit verse_detections t={} src=semantic n={} first={:?}",
         epoch_ms(),
