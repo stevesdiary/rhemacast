@@ -62,15 +62,11 @@ async function unzip(
   let args = ["unzip", "-o", zipPath, "-d", destDir]
   if (exclude.length > 0) args.push("-x", ...exclude)
   if (process.platform === "win32") {
-    // Windows has no unzip. Expand-Archive has no exclude option; the Mac
-    // metadata it lets through is removed afterwards or never read.
-    const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
-    args = [
-      "powershell",
-      "-NoProfile",
-      "-Command",
-      `$ErrorActionPreference='Stop'; Expand-Archive -Force -LiteralPath ${quote(zipPath)} -DestinationPath ${quote(destDir)}`,
-    ]
+    // Windows has no unzip; its bundled tar reads zip files. Full path, so
+    // Git's GNU tar (which cannot) is never picked up instead. Nothing is
+    // excluded: the Mac metadata is removed afterwards or never read.
+    const tar = join(process.env.SystemRoot!, "System32", "tar.exe")
+    args = [tar, "-xf", zipPath, "-C", destDir]
   }
   const proc = Bun.spawn(args, { stdout: "inherit", stderr: "inherit" })
   const exitCode = await proc.exited
