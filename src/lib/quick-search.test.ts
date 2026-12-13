@@ -6,6 +6,7 @@ import {
   getAutocompleteSuggestion,
   getTabNavigationResult,
   parseTypedReference,
+  resolveSearchInput,
   type Book,
 } from "./quick-search"
 
@@ -402,5 +403,28 @@ describe("parseTypedReference", () => {
   it("rejects zero chapter or verse", () => {
     expect(parseTypedReference("John 0:16", mockBooks)).toBeNull()
     expect(parseTypedReference("John 3:0", mockBooks)).toBeNull()
+  })
+})
+
+describe("resolveSearchInput", () => {
+  it("treats partial and full references as references", () => {
+    for (const input of ["", "G", "genesis 3", "genesis 3:", "genesis 3 4"]) {
+      expect(resolveSearchInput(input, mockBooks)).not.toBeNull()
+    }
+    expect(resolveSearchInput("genesis 3 4", mockBooks)).toMatchObject({
+      chapter: 3,
+      verse: 4,
+      stage: "complete",
+    })
+  })
+
+  it("treats wording as a context search", () => {
+    for (const input of [
+      "do not be afraid",
+      "genesis of all things",
+      "3 things about faith",
+    ]) {
+      expect(resolveSearchInput(input, mockBooks)).toBeNull()
+    }
   })
 })
