@@ -10,11 +10,14 @@ Rhema listens to a live sermon audio feed, transcribes speech in real time, dete
 
 ## Download
 
-| Platform    |                                                                                                                            | Requires                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Windows** | [**Rhema-windows-x64-setup.exe**](https://github.com/openbezal/rhema/releases/latest/download/Rhema-windows-x64-setup.exe) | Windows 10/11 x64                                                                                   |
-| **macOS**   | [**Rhema-macos-arm64.dmg**](https://github.com/openbezal/rhema/releases/latest/download/Rhema-macos-arm64.dmg)             | macOS 11 Big Sur or newer, **Apple Silicon**                                                        |
-| **Linux**   | [**Rhema-linux-x86_64.AppImage**](https://github.com/openbezal/rhema/releases/latest/download/Rhema-linux-x86_64.AppImage) | x86_64; `.deb` and `.rpm` on the [release page](https://github.com/openbezal/rhema/releases/latest) |
+| Platform    |                                                                                                                                  | Requires                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Windows** | [**Rhema-windows-x64-setup.exe**](https://github.com/stevesdiary/rhemacast/releases/latest/download/Rhema-windows-x64-setup.exe) | Windows 10/11 x64                                                                                         |
+| **macOS**   | [**Rhema-macos-arm64.dmg**](https://github.com/stevesdiary/rhemacast/releases/latest/download/Rhema-macos-arm64.dmg)             | macOS 11 Big Sur or newer, **Apple Silicon**                                                              |
+| **Linux**   | [**Rhema-linux-x86_64.AppImage**](https://github.com/stevesdiary/rhemacast/releases/latest/download/Rhema-linux-x86_64.AppImage) | x86_64; `.deb` and `.rpm` on the [release page](https://github.com/stevesdiary/rhemacast/releases/latest) |
+
+If a link returns "404", no release has been published yet —
+[build from source](#getting-started).
 
 There is no Intel Mac build — on an Intel Mac,
 [build from source](#getting-started).
@@ -41,7 +44,7 @@ they exceed a gigabyte. The Bible database ships inside the app, so reference
 detection and keyword search work out of the box; embedding re-ranking and local
 speech-to-text stay inactive until you build from source and run
 `bun run setup:all`. All releases are listed at
-[github.com/openbezal/rhema/releases](https://github.com/openbezal/rhema/releases).
+[github.com/stevesdiary/rhemacast/releases](https://github.com/stevesdiary/rhemacast/releases).
 
 ## Features
 
@@ -52,18 +55,19 @@ speech-to-text stay inactive until you build from source and run
   - Direct reference parsing (Aho-Corasick automaton + fuzzy matching)
   - Semantic search — Qwen3-0.6B ONNX embeddings, brute-force cosine similarity over ~31k verse vectors (the `hnsw_index.rs` file is named after a future plan; today it scans linearly)
   - Quotation matching against known verse text
+  - Subject detection — remembers up to 45 seconds of speech and suggests verses sharing its key words, even without a quote
   - Reading mode — locks to book/chapter as soon as it's mentioned, with voice navigation ("next chapter", "chapter 5")
   - Sermon context tracking and sentence buffering
 - **SQLite Bible database** with FTS5 full-text search (BM25 ranking by default)
-- **10 bundled translations** — KJV, NIV, ESV, NASB, NKJV, NLT, AMP, plus SpaRV (Spanish), FreJND (French), and PorBLivre (Portuguese)
+- **8 bundled translations** — KJV, NIV, ESV, NASB, NKJV, NLT, AMP, plus Yoruba; more can be imported in Settings
 - **Cross-reference lookup** (340k+ refs from openbible.info; the bundled file ships with 344,800 entries)
 - **NDI broadcast output** for live production integration — configurable resolution, 24/30/60 fps, and three alpha modes (none, straight, premultiplied)
 - **Theme designer** — visual canvas editor for verse overlays with backgrounds (solid, gradient, image, transparent), text styling, positioning, shadows, and outlines
 - **Verse queue** with drag-and-drop ordering (`@dnd-kit/react`) and duplicate prevention (flash-highlight on duplicates)
-- **Quick navigation** — keyboard-driven verse entry with autocomplete (e.g., type "J" → Joshua, Tab through book → chapter → verse)
+- **One search box** — type a reference to jump there with autocomplete (e.g., "J" → Joshua, Tab through book → chapter → verse), or any other words to search by context
 - **Fuzzy contextual search** (Fuse.js client-side)
 - **Audio level metering** and on-air indicator
-- **Interactive onboarding tutorial** — 11-step guided tour covering all panels, auto-launches on first startup
+- **Interactive onboarding tutorial** — 9-step guided tour covering all panels, auto-launches on first startup
 - **Light/dark mode** with system theme detection (light, dark, or follow OS)
 - **Settings persistence** — all preferences auto-saved to disk across restarts
 - **Cross-platform** — Windows, macOS, and Linux
@@ -169,13 +173,13 @@ This runs the required phases idempotently, skipping any whose output artifacts 
 
 #### Optional: embedding re-ranking (`--with-embedding`)
 
-Everything above gives you the full search experience: live verse detection, exact/partial quote search, and typed references ("John 3:16") — benchmarked at recall@1 **0.836** across 152 queries. The embedding model adds semantic _paraphrase_ matching in the Context search tab on top of that.
+Everything above gives you the full search experience: live verse detection, exact/partial quote search, and typed references ("John 3:16") — benchmarked at recall@1 **0.836** across 152 queries. The embedding model adds semantic _paraphrase_ matching in the search box on top of that.
 
 ```bash
 bun run setup:all --with-embedding
 ```
 
-**What you gain:** better paraphrase queries in Context search — e.g. "God will never abandon you" finds Hebrews 13:5. Benchmark: paraphrase recall@5 goes from 0.800 to **1.000**; results gain Semantic badges with a real similarity %. Nothing else changes — exact quotes, verse fragments, typed references, and live detection are identical with or without it (overall recall@1 is 0.836 without vs 0.829 with).
+**What you gain:** better paraphrase queries in the search box — e.g. "God will never abandon you" finds Hebrews 13:5. Benchmark: paraphrase recall@5 goes from 0.800 to **1.000**; results gain Semantic badges with a real similarity %. Exact quotes, verse fragments, and typed references work the same either way (overall recall@1 is 0.836 without vs 0.829 with). When the index is installed, live subject detection also uses it.
 
 **What it costs:** a one-time ~2.5 hour build (Hugging Face model export, INT8 quantization, embedding all 31k verses with the same ONNX model the app runs), ~3.3 GB of disk (`models/` + `embeddings/`), the Python toolchain, and roughly 600–900 MB of extra memory while the app is running.
 
