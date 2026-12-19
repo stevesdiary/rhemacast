@@ -148,6 +148,7 @@ impl SongDetectionState {
     }
 
     /// Words currently held as context.
+    #[cfg(test)]
     pub fn window_word_count(&self) -> usize {
         self.window.with_partial("").split_whitespace().count()
     }
