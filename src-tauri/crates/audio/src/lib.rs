@@ -16,7 +16,9 @@ pub mod device;
 pub mod meter;
 pub mod capture;
 pub mod vad;
+pub mod singing;
 
 pub use types::*;
 pub use error::*;
+pub use singing::{estimate_pitch, SharedSingingScore, SingingDetector};
 pub use vad::{Vad, VadConfig, VadState, VadTransition};
