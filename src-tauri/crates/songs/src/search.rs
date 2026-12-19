@@ -4,6 +4,7 @@ use rusqlite::Connection;
 
 use crate::error::SongsError;
 use crate::models::SearchSongRow;
+use crate::videopsalm::fold_for_search;
 
 // ─── Stop words ──────────────────────────────────────────────────────
 
@@ -98,7 +99,7 @@ fn query_tier(
         FROM song_sections_fts
         JOIN song_sections ss ON song_sections_fts.rowid = ss.id
         JOIN songs s ON ss.song_id = s.id
-        WHERE song_sections_fts MATCH ?1
+        WHERE song_sections_fts MATCH '{title_fold lyrics_fold} : (' || ?1 || ')'
         ORDER BY rank
         LIMIT ?2
     ";
@@ -160,6 +161,14 @@ pub fn search_songs(
         return Ok(Vec::new());
     }
 
+    // Search the diacritic-folded text so "olorun" finds "Ọlọrun".
+    let original = query;
+    let folded_query = fold_for_search(query);
+    let query = folded_query.as_str();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+
     let mut all_results = Vec::new();
 
     // Tier 1: Exact phrase match (highest priority)
@@ -190,7 +199,7 @@ pub fn search_songs(
     }
 
     // Title boost (prefix & substring)
-    let title_boost = search_by_title_boost(conn, query, limit)?;
+    let title_boost = search_by_title_boost(conn, original, query, limit)?;
     all_results.extend(title_boost);
 
     // Deduplicate by song_id, keeping best match
@@ -207,26 +216,27 @@ pub fn search_songs(
 /// Search songs by title (prefix matches get -2000.0 boost, substring matches get -1000.0 boost)
 fn search_by_title_boost(
     conn: &Connection,
-    query: &str,
+    original: &str,
+    folded: &str,
     limit: usize,
 ) -> Result<Vec<SearchSongRow>, SongsError> {
-    let clean = query.trim();
-    if clean.is_empty() {
+    let clean = original.trim();
+    if clean.is_empty() || folded.is_empty() {
         return Ok(Vec::new());
     }
-    let prefix = format!("{clean}%");
-    let contains = format!("%{clean}%");
+    let prefix = format!("{folded}%");
+    let contains = format!("%{folded}%");
     let sql = "
         SELECT
             s.id as song_id,
             s.title,
             s.author,
             CASE
-                WHEN s.title LIKE ?1 THEN -2000.0
+                WHEN s.title_fold LIKE ?1 THEN -2000.0
                 ELSE -1000.0
             END as rank
         FROM songs s
-        WHERE s.title LIKE ?2
+        WHERE s.title_fold LIKE ?2
         ORDER BY rank, s.title
         LIMIT ?3
     ";
@@ -278,6 +288,12 @@ mod tests {
             copyright: None,
             ccli_number: Some("22025".to_string()),
             themes: vec!["grace".to_string(), "salvation".to_string()],
+            source: None,
+            source_id: None,
+            source_hash: None,
+            title_fold: String::new(),
+            imported_at: None,
+            updated_at: String::new(),
         };
         let song1_id = db.insert_song(&song1).unwrap();
 
@@ -288,6 +304,7 @@ mod tests {
             section_number: 1,
             lyrics: "Amazing grace, how sweet the sound".to_string(),
             order_index: 1,
+            lyrics_fold: String::new(),
         }).unwrap();
 
         db.insert_section(&SongSection {
@@ -297,6 +314,7 @@ mod tests {
             section_number: 1,
             lyrics: "Amazing grace, amazing grace".to_string(),
             order_index: 2,
+            lyrics_fold: String::new(),
         }).unwrap();
 
         let song2 = Song {
@@ -307,6 +325,12 @@ mod tests {
             copyright: None,
             ccli_number: Some("14181".to_string()),
             themes: vec!["worship".to_string(), "creation".to_string()],
+            source: None,
+            source_id: None,
+            source_hash: None,
+            title_fold: String::new(),
+            imported_at: None,
+            updated_at: String::new(),
         };
         let song2_id = db.insert_song(&song2).unwrap();
 
@@ -317,6 +341,7 @@ mod tests {
             section_number: 1,
             lyrics: "O Lord my God, when I in awesome wonder".to_string(),
             order_index: 1,
+            lyrics_fold: String::new(),
         }).unwrap();
 
         db
@@ -384,6 +409,12 @@ mod tests {
             copyright: None,
             ccli_number: None,
             themes: vec!["faith".to_string()],
+            source: None,
+            source_id: None,
+            source_hash: None,
+            title_fold: String::new(),
+            imported_at: None,
+            updated_at: String::new(),
         };
         let sections = vec![
             SongSection {
@@ -393,6 +424,7 @@ mod tests {
                 section_number: 1,
                 lyrics: "My hope is built on nothing less".to_string(),
                 order_index: 1,
+                lyrics_fold: String::new(),
             },
             SongSection {
                 id: 0,
@@ -401,6 +433,7 @@ mod tests {
                 section_number: 1,
                 lyrics: "Christ alone, cornerstone".to_string(),
                 order_index: 2,
+                lyrics_fold: String::new(),
             },
         ];
         let created = db.create_song(&new_song, &sections).unwrap();
@@ -437,5 +470,47 @@ mod tests {
         let results = search_songs(&conn, "changed", 10).unwrap();
         assert!(!results.is_empty());
         assert_eq!(results[0].title, "Amazing Grace (Updated)");
+    }
+
+    #[test]
+    fn search_matches_folded_diacritics() {
+        let db = test_db();
+        let created = db
+            .create_song(
+                &Song {
+                    id: 0,
+                    title: "Ọlọrun Ńlá".to_string(),
+                    author: None,
+                    composer: None,
+                    copyright: None,
+                    ccli_number: None,
+                    themes: vec![],
+                    source: None,
+                    source_id: None,
+                    source_hash: None,
+                    title_fold: String::new(),
+                    imported_at: None,
+                    updated_at: String::new(),
+                },
+                &[SongSection {
+                    id: 0,
+                    song_id: 0,
+                    section_type: SectionType::Verse,
+                    section_number: 1,
+                    lyrics: "Ọlá rẹ ga, ẹni ìyìn àti ụlọ Chineke ị".to_string(),
+                    order_index: 1,
+                    lyrics_fold: String::new(),
+                }],
+            )
+            .unwrap();
+        let conn = db.conn.lock().unwrap();
+        // title and lyric words typed without special characters
+        for q in ["olorun", "ola", "ulo chineke", "Ọlá"] {
+            let results = search_songs(&conn, q, 10).unwrap();
+            assert!(
+                results.iter().any(|r| r.song_id == created.song.id),
+                "query {q:?} should find the song"
+            );
+        }
     }
 }

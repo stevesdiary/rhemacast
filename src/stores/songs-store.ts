@@ -6,6 +6,9 @@ import type {
   SongWithSections,
   SearchSongRow,
   SongQueueItem,
+  ImportPreview,
+  ImportDecisions,
+  ImportReport,
 } from "@/types"
 
 interface SongsState {
@@ -178,4 +181,22 @@ export function queueSong(
   }
   useSongsStore.getState().setPendingSongQueue(item)
   return item
+}
+
+/** Read a VideoPsalm file and report what importing it would do. Writes nothing. */
+export async function previewSongImport(path: string): Promise<ImportPreview> {
+  return invoke<ImportPreview>("preview_song_import", { path })
+}
+
+/** Import the file (backs up first) and refresh the song list. */
+export async function runSongImport(
+  path: string,
+  decisions: ImportDecisions
+): Promise<ImportReport> {
+  const report = await invoke<ImportReport>("run_song_import", {
+    path,
+    decisions,
+  })
+  await loadSongs()
+  return report
 }

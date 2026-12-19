@@ -149,4 +149,45 @@ describe("song-slides", () => {
       expect(renderDataStanza.reference).toBe("Amazing Grace — Verse 1")
     })
   })
+
+  describe("arrangement (play order with repeats)", () => {
+    const arranged: SongWithSections = {
+      ...sampleSong,
+      arrangement: [
+        { id: 1, song_id: 1, section_id: 101, position: 0 },
+        { id: 2, song_id: 1, section_id: 102, position: 1 },
+        { id: 3, song_id: 1, section_id: 101, position: 2 },
+        { id: 4, song_id: 1, section_id: 102, position: 3 },
+      ],
+    }
+
+    it("plays sections in arrangement order, repeating them", () => {
+      const slides = generateSongSlides(arranged, "stanza")
+      expect(slides.map((s) => s.sectionId)).toEqual([101, 102, 101, 102])
+    })
+
+    it("gives every repeated slide a unique id", () => {
+      const slides = generateSongSlides(arranged, "line")
+      const ids = slides.map((s) => s.id)
+      expect(new Set(ids).size).toBe(ids.length)
+      expect(slides.map((s) => s.slideIndex)).toEqual(
+        slides.map((_, i) => i)
+      )
+    })
+
+    it("keeps the first occurrence's id as before", () => {
+      const slides = generateSongSlides(arranged, "stanza")
+      expect(slides[0].id).toBe("101-stanza")
+    })
+
+    it("falls back to order_index when there is no arrangement", () => {
+      const slides = generateSongSlides(sampleSong, "stanza")
+      expect(slides.map((s) => s.sectionId)).toEqual([101, 102])
+    })
+
+    it("a targeted section ignores the arrangement", () => {
+      const slides = generateSongSlides(arranged, "stanza", arranged.sections[1])
+      expect(slides.map((s) => s.sectionId)).toEqual([102])
+    })
+  })
 })
