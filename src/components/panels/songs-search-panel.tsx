@@ -7,6 +7,7 @@ import {
   PlusIcon,
   XIcon,
   PencilIcon,
+  UploadIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -18,6 +19,7 @@ import { fetchSong } from "@/hooks/use-songs"
 import { previewSongSlide, presentSongSlide } from "@/hooks/use-broadcast"
 import { CreateSongDialog } from "@/components/songs/create-song-dialog"
 import { EditSongDialog } from "@/components/songs/edit-song-dialog"
+import { ImportSongsDialog } from "@/components/songs/import-songs-dialog"
 import type {
   Song,
   SearchSongRow,
@@ -314,6 +316,7 @@ export function SongsSearchPanel({ embedded = false }: { embedded?: boolean } = 
   const [searchResults, setSearchResults] = useState<SearchSongRow[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editingSong, setEditingSong] = useState<SongWithSections | null>(null)
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -406,6 +409,16 @@ export function SongsSearchPanel({ embedded = false }: { embedded?: boolean } = 
           <PlusIcon className="size-3 text-lime-400" />
           <span>Add Song</span>
         </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => setImportOpen(true)}
+          className="h-7 shrink-0 gap-1 border-border px-2 text-xs font-medium hover:bg-muted"
+          title="Import songs from a VideoPsalm file"
+        >
+          <UploadIcon className="size-3 text-lime-400" />
+          <span>Import songs…</span>
+        </Button>
       </div>
 
       {/* Results / Song Catalog */}
@@ -473,6 +486,7 @@ export function SongsSearchPanel({ embedded = false }: { embedded?: boolean } = 
       </div>
 
       <CreateSongDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <ImportSongsDialog open={importOpen} onOpenChange={setImportOpen} />
       <EditSongDialog
         song={editingSong}
         open={editingSong !== null}

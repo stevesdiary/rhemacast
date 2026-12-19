@@ -147,6 +147,8 @@ pub fn run() {
             commands::songs::update_section_lyrics,
             commands::songs::search_songs,
             commands::songs::search_songs_by_title,
+            commands::songs::preview_song_import,
+            commands::songs::run_song_import,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -183,16 +185,31 @@ pub fn run() {
                 let bible_db = rhema_bible::BibleDb::open_with_user_db(&db_path, user_db_path.as_deref())
                     .expect("Failed to open Bible database");
 
-                let songs_db = rhema_songs::SongsDb::open(&db_path)
-                    .expect("Failed to open Songs database");
+                // Songs live in their own writable database in the app data folder
+                // (the bundled database is read-only and also holds the Bible).
+                // First run copies the bundled songs across; the bundled file is never written.
+                let songs_db_path = app
+                    .path()
+                    .app_data_dir()
+                    .ok()
+                    .map(|p| p.join("songs.db"));
+                let songs_db = match songs_db_path.as_deref() {
+                    Some(user_path) => rhema_songs::SongsDb::open_user_db(user_path, Some(&db_path))
+                        .map_err(|e| log::error!("Failed to open songs database {}: {e}", user_path.display()))
+                        .ok(),
+                    None => {
+                        log::error!("No app data folder available; songs cannot be saved or imported");
+                        None
+                    }
+                };
 
                 let managed_state = app.state::<Mutex<state::AppState>>();
                 let mut state = managed_state.lock().unwrap();
                 state.bible_db = Some(bible_db);
-                state.songs_db = Some(songs_db);
+                state.songs_db = songs_db;
                 drop(state);
                 log::info!("Bible database loaded from {}", db_path.display());
-                log::info!("Songs database loaded from {}", db_path.display());
+                log::info!("Songs database ready (user copy in app data; bundled seed {})", db_path.display());
             } else {
                 log::warn!("Bible database not found at {}", db_path.display());
             }

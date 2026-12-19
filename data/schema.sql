@@ -69,6 +69,11 @@ CREATE TABLE IF NOT EXISTS songs (
     copyright TEXT,
     ccli_number TEXT,
     themes TEXT, -- JSON array: ["worship", "grace", "salvation"]
+    source TEXT,
+    source_id TEXT,
+    source_hash TEXT,
+    title_fold TEXT NOT NULL DEFAULT '',
+    imported_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -81,34 +86,34 @@ CREATE TABLE IF NOT EXISTS song_sections (
     section_number INTEGER NOT NULL, -- 1, 2, 3...
     lyrics TEXT NOT NULL,
     order_index INTEGER NOT NULL, -- for proper song flow
+    lyrics_fold TEXT NOT NULL DEFAULT '',
     UNIQUE(song_id, section_type, section_number)
 );
 
--- FTS5 index for lyrics search (mirrors verses_fts)
-CREATE VIRTUAL TABLE IF NOT EXISTS song_sections_fts USING fts5(
-    lyrics,
-    content='song_sections',
-    content_rowid='id',
-    tokenize='unicode61'
+CREATE TABLE IF NOT EXISTS song_arrangement (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    section_id INTEGER NOT NULL REFERENCES song_sections(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    UNIQUE(song_id, position)
 );
 
--- Triggers to keep FTS in sync
-CREATE TRIGGER IF NOT EXISTS song_sections_ai AFTER INSERT ON song_sections BEGIN
-    INSERT INTO song_sections_fts(rowid, lyrics) VALUES (new.id, new.lyrics);
-END;
-
-CREATE TRIGGER IF NOT EXISTS song_sections_ad AFTER DELETE ON song_sections BEGIN
-    INSERT INTO song_sections_fts(song_sections_fts, rowid, lyrics) VALUES ('delete', old.id, old.lyrics);
-END;
-
-CREATE TRIGGER IF NOT EXISTS song_sections_au AFTER UPDATE ON song_sections BEGIN
-    INSERT INTO song_sections_fts(song_sections_fts, rowid, lyrics) VALUES ('delete', old.id, old.lyrics);
-    INSERT INTO song_sections_fts(rowid, lyrics) VALUES (new.id, new.lyrics);
-END;
+-- FTS5 index for lyrics/title search
+CREATE VIRTUAL TABLE IF NOT EXISTS song_sections_fts USING fts5(
+    song_id UNINDEXED,
+    section_id UNINDEXED,
+    title,
+    lyrics,
+    title_fold,
+    lyrics_fold,
+    tokenize='unicode61'
+);
 
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_songs_title ON songs(title);
 CREATE INDEX IF NOT EXISTS idx_song_sections_song ON song_sections(song_id, order_index);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_source ON songs(source, source_id) WHERE source IS NOT NULL AND source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_song_arrangement_song ON song_arrangement(song_id, position);
 
 -- ============================================================
 -- Concordance Schema (OpenScriptures Strong's Greek & Hebrew)

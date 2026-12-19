@@ -1,10 +1,13 @@
 #![expect(clippy::needless_pass_by_value, reason = "Tauri command extractors require pass-by-value")]
 
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::state::AppState;
-use rhema_songs::{SearchSongRow, Song, SongSection, SongWithSections};
+use rhema_songs::{
+    load_videopsalm_source, ImportDecisions, ImportPreview, ImportReport, SearchSongRow, Song,
+    SongSection, SongWithSections,
+};
 
 #[tauri::command]
 pub fn create_song(
@@ -99,4 +102,61 @@ pub fn search_songs_by_title(
         .as_ref()
         .ok_or_else(|| "Songs database not loaded".to_string())?;
     db.search_songs_by_title(&query, limit).map_err(|e| e.to_string())
+}
+
+/// Read a VideoPsalm file and report what importing it would do. Writes nothing.
+#[tauri::command]
+pub fn preview_song_import(
+    state: State<'_, Mutex<AppState>>,
+    path: String,
+) -> Result<ImportPreview, String> {
+    let source = load_videopsalm_source(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
+    let app_state = state.lock().map_err(|e| e.to_string())?;
+    let db = app_state
+        .songs_db
+        .as_ref()
+        .ok_or_else(|| "Songs database not loaded".to_string())?;
+    db.preview_videopsalm_import(&source).map_err(|e| e.to_string())
+}
+
+/// Import the file. A backup of the songs database is written first; songs that
+/// would be overwritten need `decisions.confirm_apply`.
+#[tauri::command]
+pub fn run_song_import(
+    app: AppHandle,
+    state: State<'_, Mutex<AppState>>,
+    path: String,
+    decisions: ImportDecisions,
+) -> Result<ImportReport, String> {
+    let source = load_videopsalm_source(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
+    let app_state = state.lock().map_err(|e| e.to_string())?;
+    let db = app_state
+        .songs_db
+        .as_ref()
+        .ok_or_else(|| "Songs database not loaded".to_string())?;
+
+    // Refuse before touching anything when an overwrite is not confirmed.
+    let preview = db.preview_videopsalm_import(&source).map_err(|e| e.to_string())?;
+    let overwrites = preview.changed_count + preview.edited_in_rhema_count;
+    if overwrites > 0 && !decisions.confirm_apply {
+        return Err(format!(
+            "{overwrites} song(s) already in Rhema would be overwritten. Please confirm first."
+        ));
+    }
+    if preview.new_count + overwrites == 0 {
+        return db
+            .apply_videopsalm_import(&source, &decisions, &mut |_, _| {})
+            .map_err(|e| e.to_string());
+    }
+
+    let backup = db.backup_beside().map_err(|e| format!("Could not back up your songs, so nothing was imported: {e}"))?;
+    let mut report = db
+        .apply_videopsalm_import(&source, &decisions, &mut |done, total| {
+            if done % 10 == 0 || done == total {
+                let _ = app.emit("song-import-progress", serde_json::json!({ "done": done, "total": total }));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    report.backup_path = Some(backup.display().to_string());
+    Ok(report)
 }

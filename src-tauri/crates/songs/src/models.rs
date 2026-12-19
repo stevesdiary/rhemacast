@@ -8,7 +8,19 @@ pub struct Song {
     pub composer: Option<String>,
     pub copyright: Option<String>,
     pub ccli_number: Option<String>,
-    pub themes: Vec<String>, // JSON deserialized
+    pub themes: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_hash: Option<String>,
+    #[serde(default)]
+    pub title_fold: String,
+    #[serde(default)]
+    pub imported_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +31,16 @@ pub struct SongSection {
     pub section_number: i32,
     pub lyrics: String,
     pub order_index: i32,
+    #[serde(default)]
+    pub lyrics_fold: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongArrangementEntry {
+    pub id: i64,
+    pub song_id: i64,
+    pub section_id: i64,
+    pub position: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +97,60 @@ impl SectionType {
 pub struct SongWithSections {
     pub song: Song,
     pub sections: Vec<SongSection>,
+    #[serde(default)]
+    pub arrangement: Vec<SongArrangementEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreview {
+    pub total: usize,
+    pub new_count: usize,
+    pub changed_count: usize,
+    pub unchanged_count: usize,
+    pub edited_in_rhema_count: usize,
+    pub failed_count: usize,
+    pub items: Vec<ImportPreviewItem>,
+    pub issues: Vec<ImportIssue>,
+    /// Titles of the first few songs in the file, for a quick sanity check.
+    pub sample_titles: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreviewItem {
+    pub source_id: Option<String>,
+    pub title: String,
+    /// One of: "new", "changed", "unchanged", "edited_in_rhema".
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportIssue {
+    pub source_name: String,
+    pub source_id: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportDecisions {
+    pub confirm_apply: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    pub backup_path: Option<String>,
+    pub total: usize,
+    pub imported: usize,
+    pub updated: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub issues: Vec<ImportIssue>,
+    /// Titles of newly imported songs that share a title with a song already in Rhema.
+    pub possible_duplicates: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,4 +163,23 @@ pub struct SearchSongRow {
     pub lyrics: String,
     pub rank: f64,
     pub phrase_match: bool,
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_payloads_without_import_fields_still_deserialize() {
+        // Exactly what the frontend sent before the import feature existed.
+        let song: Song = serde_json::from_str(
+            r#"{"id":0,"title":"T","author":null,"composer":null,"copyright":null,"ccli_number":null,"themes":[]}"#,
+        )
+        .unwrap();
+        assert!(song.source.is_none() && song.title_fold.is_empty() && song.updated_at.is_empty());
+        let sec: SongSection = serde_json::from_str(
+            r#"{"id":0,"song_id":0,"section_type":"verse","section_number":1,"lyrics":"x","order_index":1}"#,
+        )
+        .unwrap();
+        assert!(sec.lyrics_fold.is_empty());
+    }
 }
