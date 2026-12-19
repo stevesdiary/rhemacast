@@ -14,6 +14,7 @@ export type {
 } from "./queue"
 export { isVerseQueueItem, isSongQueueItem, isConcordanceQueueItem } from "./queue"
 export type { ConcordanceEntry, ConcordanceDetection } from "./concordance"
+export type { SongDetection, SongDetectionPayload } from "./song-detection"
 export type {
   DetectionResult,
   DetectionStatus,
