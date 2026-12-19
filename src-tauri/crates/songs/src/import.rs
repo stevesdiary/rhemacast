@@ -296,6 +296,30 @@ impl SongsDb {
     }
 }
 
+/// Shared fixture for tests in other modules.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use crate::models::SectionType;
+    use crate::videopsalm::{content_hash, LoadedSource, MappedSection, MappedSong};
+
+    pub fn one_song_source() -> LoadedSource {
+        let sections = vec![MappedSection { section_type: SectionType::Verse, section_number: 1, lyrics: "imported words".into(), source_index: 0 }];
+        let parts = vec![("verse".to_string(), 1, "imported words".to_string())];
+        LoadedSource {
+            songs: vec![MappedSong {
+                guid: Some("stamp-guid".into()),
+                title: "Imported".into(),
+                title_fold: "imported".into(),
+                sections,
+                arrangement_source_indexes: vec![0],
+                arrangement: vec![0],
+                source_hash: content_hash("Imported", &parts, &[0]),
+            }],
+            issues: vec![],
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

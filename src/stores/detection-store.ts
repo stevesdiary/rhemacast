@@ -1,5 +1,10 @@
 import { create } from "zustand"
-import type { DetectionResult, ConcordanceDetection } from "@/types"
+import type {
+  DetectionResult,
+  ConcordanceDetection,
+  SongDetection,
+  SongDetectionPayload,
+} from "@/types"
 
 /**
  * How long a dismissed reference stays suppressed (issue #149).
@@ -11,7 +16,16 @@ import type { DetectionResult, ConcordanceDetection } from "@/types"
  */
 export const DISMISS_SUPPRESSION_MS = 10_000
 
+/** Song cards the operator has not refreshed or dismissed disappear after this long. */
+export const SONG_CARD_TTL_MS = 60_000
+const MAX_SONG_CARDS = 6
+
 type DetectionSource = DetectionResult["source"]
+
+// Songs share the dismissal map with verses under a key verses can never produce.
+function songDismissKey(songId: number): string {
+  return `song|${songId}`
+}
 
 // Suppression key: dismissing a direct hit must not also hide the semantic
 // card for the same verse.
@@ -35,6 +49,9 @@ function pruneDismissed(
 interface DetectionState {
   detections: DetectionResult[]
   concordanceDetections: ConcordanceDetection[]
+  songDetections: SongDetection[]
+  /** 0–1: how much the voice currently sounds sung. */
+  singingScore: number
   // Dismissed `source|verse_ref` keys → the time their suppression expires.
   dismissed: Record<string, number>
   autoMode: boolean
@@ -52,6 +69,12 @@ interface DetectionState {
   dismissConcordanceDetection: (strongsNumber: string) => void
   clearConcordanceDetections: () => void
 
+  addSongDetections: (detections: SongDetectionPayload[]) => void
+  dismissSongDetection: (songId: number) => void
+  isSongDismissed: (songId: number) => boolean
+  clearSongDetections: () => void
+  setSingingScore: (score: number) => void
+
   setAutoMode: (auto: boolean) => void
   setConfidenceThreshold: (threshold: number) => void
 }
@@ -59,6 +82,8 @@ interface DetectionState {
 export const useDetectionStore = create<DetectionState>((set, get) => ({
   detections: [],
   concordanceDetections: [],
+  songDetections: [],
+  singingScore: 0,
   dismissed: {},
   autoMode: false,
   confidenceThreshold: 0.8,
@@ -145,7 +170,8 @@ export const useDetectionStore = create<DetectionState>((set, get) => ({
     const expiresAt = get().dismissed[dismissKey(verseRef, source)]
     return expiresAt !== undefined && expiresAt > Date.now()
   },
-  clearDetections: () => set({ detections: [], dismissed: {} }),
+  clearDetections: () =>
+    set({ detections: [], songDetections: [], dismissed: {} }),
   addConcordanceDetections: (incoming) =>
     set((state) => {
       // Dedup by strongs_number, newest at the top
@@ -166,6 +192,54 @@ export const useDetectionStore = create<DetectionState>((set, get) => ({
       ),
     })),
   clearConcordanceDetections: () => set({ concordanceDetections: [] }),
+  addSongDetections: (incoming) =>
+    set((state) => {
+      const now = Date.now()
+      const dismissed = pruneDismissed(state.dismissed, now)
+      const byId = new Map<number, SongDetection>()
+      for (const card of state.songDetections) {
+        if (now - card.received_at <= SONG_CARD_TTL_MS) {
+          byId.set(card.song_id, card)
+        }
+      }
+      for (const d of incoming) {
+        if (dismissed[songDismissKey(d.song_id)]) continue
+        const existing = byId.get(d.song_id)
+        // A looser later hit never takes a card back from Direct to Semantic.
+        const keepExisting =
+          existing?.source === "direct" && d.source === "semantic"
+        byId.set(
+          d.song_id,
+          keepExisting
+            ? { ...existing, received_at: now }
+            : { ...d, received_at: now }
+        )
+      }
+      const songDetections = [...byId.values()]
+        .sort((a, b) => b.received_at - a.received_at)
+        .slice(0, MAX_SONG_CARDS)
+      return { songDetections, dismissed }
+    }),
+  dismissSongDetection: (songId) =>
+    set((state) => {
+      const now = Date.now()
+      return {
+        songDetections: state.songDetections.filter((d) => d.song_id !== songId),
+        dismissed: {
+          ...pruneDismissed(state.dismissed, now),
+          [songDismissKey(songId)]: now + DISMISS_SUPPRESSION_MS,
+        },
+      }
+    }),
+  isSongDismissed: (songId) => {
+    const expiresAt = get().dismissed[songDismissKey(songId)]
+    return expiresAt !== undefined && expiresAt > Date.now()
+  },
+  clearSongDetections: () => set({ songDetections: [] }),
+  setSingingScore: (score) =>
+    set({
+      singingScore: Number.isFinite(score) ? Math.min(1, Math.max(0, score)) : 0,
+    }),
   setAutoMode: (autoMode) => set({ autoMode }),
   setConfidenceThreshold: (confidenceThreshold) => set({ confidenceThreshold }),
 }))

@@ -57,7 +57,7 @@ pub async fn start_transcription(
     provider: Option<String>,
 ) -> Result<(), String> {
     // ── 1. Guard: already running? ──────────────────────────────────────
-    let (stt_active, audio_active, audio_test_active) = {
+    let (stt_active, audio_active, audio_test_active, singing_score) = {
         let app_state = state.lock().map_err(|e| e.to_string())?;
         if app_state.stt_active.load(Ordering::Relaxed) {
             return Err("Transcription is already running".into());
@@ -66,6 +66,7 @@ pub async fn start_transcription(
             app_state.stt_active.clone(),
             app_state.audio_active.clone(),
             app_state.audio_test_active.clone(),
+            app_state.singing_score.clone(),
         )
     };
 
@@ -194,6 +195,8 @@ pub async fn start_transcription(
             let device_lost = Arc::new(AtomicBool::new(false));
             let mut frame_count: u64 = 0;
             let mut announced_lost = false;
+            // Measures whether the voice sounds sung; read by song detection.
+            let mut singing = rhema_audio::SingingDetector::new(16_000);
 
             // Outer loop: rebuild `AudioCapture` whenever the device is lost
             // and reappears. Exits only when `fan_active` is cleared by
@@ -211,6 +214,7 @@ pub async fn start_transcription(
 
                 let (audio_tx, audio_rx) = crossbeam_channel::bounded::<AudioFrame>(64);
                 device_lost.store(false, Ordering::SeqCst);
+                singing.reset();
 
                 let capture = match rhema_audio::capture::start(
                     config,
@@ -294,6 +298,16 @@ pub async fn start_transcription(
                                 );
                             }
 
+                            // (a2) Singing score for song detection, same ~4 Hz cadence
+                            singing.push_frame(&frame.samples);
+                            singing_score.set(singing.score());
+                            if frame_count % 4 == 0 {
+                                let _ = fan_app.emit(
+                                    crate::events::EVENT_SINGING_LEVEL,
+                                    crate::events::SingingLevelPayload { score: singing.score() },
+                                );
+                            }
+
                             // (b) Forward all audio to STT provider
                             let _ = audio_send_tx.try_send(frame.samples);
                         }
@@ -309,6 +323,12 @@ pub async fn start_transcription(
                 capture.stop();
             }
 
+            singing_score.set(0.0);
+            super::song_detection::clear_song_detection(&fan_app);
+            let _ = fan_app.emit(
+                crate::events::EVENT_SINGING_LEVEL,
+                crate::events::SingingLevelPayload { score: 0.0 },
+            );
             log::info!("Audio capture stopped on fanout thread");
         })
         .map_err(|e| {
@@ -392,6 +412,10 @@ pub async fn start_transcription(
                 );
                 let direct_found = run_direct_detection(&app_clone, &transcript);
                 run_concordance_detection(&app_clone, &transcript);
+                // Songs: skipped when the utterance is a spoken verse reference.
+                if !direct_found {
+                    super::song_detection::run_song_detection(&app_clone, &transcript, is_final);
+                }
                 if !is_final {
                     return;
                 }

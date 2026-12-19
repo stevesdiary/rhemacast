@@ -525,6 +525,17 @@ impl SongsDb {
         Ok(dest)
     }
 
+    /// A value that changes whenever the song library changes (add, edit, delete,
+    /// import). Cheap to read; used to know when the detection index is stale.
+    pub fn library_stamp(&self) -> Result<String> {
+        let conn = self.conn.lock().unwrap();
+        // `total_changes` counts every row this connection has written, so any
+        // add/edit/delete/import moves it immediately (even within one second).
+        // The song count covers a different connection having changed the file.
+        let songs: i64 = conn.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0))?;
+        Ok(format!("{}:{songs}", conn.total_changes()))
+    }
+
     pub fn get_song(&self, song_id: i64) -> Result<Option<SongWithSections>> {
         let conn = self.conn.lock().unwrap();
         let Some(song) = Self::get_song_row(&conn, song_id)? else { return Ok(None); };
@@ -862,6 +873,52 @@ mod tests {
         assert_eq!(a.parent(), path.parent());
         assert!(a.file_name().unwrap().to_string_lossy().contains(".bak-"));
         for f in [a, b, path] { std::fs::remove_file(f).unwrap(); }
+    }
+
+    #[test]
+    fn stamp_is_stable_when_nothing_changes() {
+        let path = tmp("stampstable");
+        let db = SongsDb::open_writable(&path).unwrap();
+        db.init_schema().unwrap();
+        assert_eq!(db.library_stamp().unwrap(), db.library_stamp().unwrap());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn stamp_changes_on_create_update_section_delete_and_import() {
+        use crate::import::tests_support::one_song_source;
+        let path = tmp("stamp");
+        let db = SongsDb::open_writable(&path).unwrap();
+        db.init_schema().unwrap();
+        let mut seen = vec![db.library_stamp().unwrap()];
+        let mut expect_new = |db: &SongsDb, what: &str| {
+            let s = db.library_stamp().unwrap();
+            assert!(!seen.contains(&s), "stamp did not change after {what}");
+            seen.push(s);
+        };
+
+        let song = Song { id: 0, title: "T".into(), author: None, composer: None, copyright: None, ccli_number: None, themes: vec![], source: None, source_id: None, source_hash: None, title_fold: String::new(), imported_at: None, updated_at: String::new() };
+        let sec = SongSection { id: 0, song_id: 0, section_type: SectionType::Verse, section_number: 1, lyrics: "one two".into(), order_index: 1, lyrics_fold: String::new() };
+        let created = db.create_song(&song, &[sec]).unwrap();
+        expect_new(&db, "create_song");
+
+        // two edits in the same second must still differ
+        db.update_section_lyrics(created.sections[0].id, "one three").unwrap();
+        expect_new(&db, "update_section_lyrics");
+        db.update_section_lyrics(created.sections[0].id, "one four").unwrap();
+        expect_new(&db, "second update_section_lyrics");
+
+        let mut edited = created.song.clone();
+        edited.title = "T2".into();
+        db.update_song(&edited, &created.sections).unwrap();
+        expect_new(&db, "update_song");
+
+        db.apply_videopsalm_import(&one_song_source(), &crate::models::ImportDecisions { confirm_apply: false }, &mut |_, _| {}).unwrap();
+        expect_new(&db, "import");
+
+        db.delete_song(created.song.id).unwrap();
+        expect_new(&db, "delete_song");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -2,14 +2,32 @@ import { useEffect, useMemo } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { ConfidenceDot } from "@/components/ui/confidence-dot"
 import { Button } from "@/components/ui/button"
-import { PlayIcon, PlusIcon, XIcon, EyeIcon, LanguagesIcon } from "lucide-react"
+import { toast } from "sonner"
+import {
+  PlayIcon,
+  PlusIcon,
+  XIcon,
+  EyeIcon,
+  LanguagesIcon,
+  MusicIcon,
+  FolderOpenIcon,
+} from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useDetection, detectionActions } from "@/hooks/use-detection"
 import { bibleActions } from "@/hooks/use-bible"
 import { useQueueStore, useBibleStore } from "@/stores"
 import { presentVerse, presentConcordance, previewConcordance } from "@/hooks/use-broadcast"
 import { mark } from "@/lib/latency-marks"
-import type { DetectionResult, ConcordanceDetection } from "@/types"
+import { useDetectionStore } from "@/stores/detection-store"
+import {
+  openDetectedSong,
+  queueDetectedSong,
+} from "@/lib/song-detection-actions"
+import type {
+  DetectionResult,
+  ConcordanceDetection,
+  SongDetection,
+} from "@/types"
 
 const SOURCE_COLORS: Record<string, { text: string; label: string }> = {
   direct: { text: "text-green-600", label: "Direct" },
@@ -208,12 +226,75 @@ function ConcordanceCard({ detection }: { detection: ConcordanceDetection }) {
   )
 }
 
+function SongDetectionCard({ detection }: { detection: SongDetection }) {
+  const handleOpen = async () => {
+    if (!(await openDetectedSong(detection.song_id))) {
+      toast.error("Could not open this song")
+    }
+  }
+  const handleQueue = async () => {
+    if (await queueDetectedSong(detection.song_id, detection.title)) {
+      toast.success("Added to Schedule", { description: detection.title })
+    } else {
+      toast.error("Could not add this song")
+    }
+  }
+
+  return (
+    <div
+      data-slot="song-detection-card"
+      className="group border-b border-border p-3 transition-colors last:border-0 hover:bg-muted/40"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <MusicIcon className="size-3.5 shrink-0 text-lime-400" />
+          <span className="truncate text-sm font-medium">{detection.title}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ConfidenceDot confidence={detection.confidence} />
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="size-5 opacity-0 transition-opacity group-hover:opacity-100"
+            title="Dismiss"
+            onClick={() =>
+              useDetectionStore.getState().dismissSongDetection(detection.song_id)
+            }
+          >
+            <XIcon className="size-2.5" />
+          </Button>
+        </div>
+      </div>
+      {detection.author && (
+        <p className="truncate text-[0.6875rem] text-muted-foreground">
+          {detection.author}
+        </p>
+      )}
+      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+        {detection.section_label}: {detection.matched_line}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" className="gap-1" onClick={handleOpen}>
+          <FolderOpenIcon className="size-3" />
+          Open
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1" onClick={handleQueue}>
+          <PlusIcon className="size-3" />
+          Queue
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function DetectionColumn({
   source,
   detections,
+  songs,
 }: {
   source: "direct" | "semantic"
   detections: DetectionResult[]
+  songs: SongDetection[]
 }) {
   const style = SOURCE_COLORS[source]
   return (
@@ -228,11 +309,14 @@ function DetectionColumn({
           {style.label}
         </span>
         <span className="text-[0.5625rem] text-muted-foreground">
-          {detections.length}
+          {detections.length + songs.length}
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {detections.length === 0 ? (
+        {songs.map((song) => (
+          <SongDetectionCard key={`song-${song.song_id}`} detection={song} />
+        ))}
+        {detections.length === 0 && songs.length === 0 ? (
           <p className="p-4 text-center text-xs text-muted-foreground">
             No {style.label.toLowerCase()} detections yet
           </p>
@@ -251,6 +335,8 @@ function DetectionColumn({
 
 export function DetectionsPanel() {
   const { detections, concordanceDetections } = useDetection()
+  const songDetections = useDetectionStore((s) => s.songDetections)
+  const singingScore = useDetectionStore((s) => s.singingScore)
 
   // Latency debugging: when the list changes, mark the React commit and the
   // next animation frame (≈ actual pixels on screen).
@@ -275,7 +361,19 @@ export function DetectionsPanel() {
     [detections]
   )
 
-  const hasAnyDetections = detections.length > 0 || concordanceDetections.length > 0
+  const directSongs = useMemo(
+    () => songDetections.filter((d) => d.source === "direct"),
+    [songDetections]
+  )
+  const semanticSongs = useMemo(
+    () => songDetections.filter((d) => d.source !== "direct"),
+    [songDetections]
+  )
+
+  const hasAnyDetections =
+    detections.length > 0 ||
+    songDetections.length > 0 ||
+    concordanceDetections.length > 0
 
   return (
     <div
@@ -283,6 +381,16 @@ export function DetectionsPanel() {
       className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card"
     >
       <PanelHeader title="Recent detections">
+        {singingScore >= 0.5 && (
+          <span
+            data-slot="singing-indicator"
+            className="mr-2 flex items-center gap-1 text-[0.625rem] text-lime-400"
+            title="The voice sounds like singing"
+          >
+            <MusicIcon className="size-3" />
+            Singing
+          </span>
+        )}
         <button
           onClick={() => {
             detectionActions.clearDetections()
@@ -319,16 +427,24 @@ export function DetectionsPanel() {
 
       {!hasAnyDetections ? (
         <p className="p-4 text-center text-xs text-muted-foreground">
-          Verse & Greek/Hebrew word detections will appear here during preaching
+          Verse, song & Greek/Hebrew word detections will appear here during the service
         </p>
-      ) : detections.length === 0 ? (
+      ) : detections.length === 0 && songDetections.length === 0 ? (
         <div className="p-4 text-center text-xs text-muted-foreground">
           No verse detections yet
         </div>
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
-          <DetectionColumn source="direct" detections={directDetections} />
-          <DetectionColumn source="semantic" detections={semanticDetections} />
+          <DetectionColumn
+            source="direct"
+            detections={directDetections}
+            songs={directSongs}
+          />
+          <DetectionColumn
+            source="semantic"
+            detections={semanticDetections}
+            songs={semanticSongs}
+          />
         </div>
       )}
     </div>

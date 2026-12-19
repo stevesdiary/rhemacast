@@ -18,7 +18,7 @@ import { bibleActions } from "@/hooks/use-bible"
 import { presentVerse } from "@/hooks/use-broadcast"
 import { mark, observeLongTasks } from "@/lib/latency-marks"
 import { pickAutoPresentTarget } from "@/lib/auto-present-target"
-import type { DetectionResult, ConcordanceDetection, ReadingAdvance, VerseQueueItem } from "@/types"
+import type { DetectionResult, SongDetectionPayload, ConcordanceDetection, ReadingAdvance, VerseQueueItem } from "@/types"
 import { isVerseQueueItem } from "@/types"
 
 /**
@@ -89,6 +89,16 @@ export function TranscriptPanel() {
   // Listen for Greek/Hebrew concordance detections
   useTauriEvent<ConcordanceDetection[]>("concordance_detections", (detections) => {
     useDetectionStore.getState().addConcordanceDetections(detections)
+  })
+
+  // Songs suggested from the live transcript while someone sings
+  useTauriEvent<SongDetectionPayload[]>("song_detections", (songs) => {
+    useDetectionStore.getState().addSongDetections(songs)
+  })
+
+  // How much the voice currently sounds sung (drives the "Singing" indicator)
+  useTauriEvent<{ score: number }>("singing_level", ({ score }) => {
+    useDetectionStore.getState().setSingingScore(score)
   })
 
   // Listen for detection results from the backend (batch replaces previous detections)
