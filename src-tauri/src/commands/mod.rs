@@ -6,5 +6,6 @@ pub mod detection;
 pub mod diagnostics;
 pub mod fonts;
 pub mod remote;
+pub mod song_detection;
 pub mod songs;
 pub mod stt;

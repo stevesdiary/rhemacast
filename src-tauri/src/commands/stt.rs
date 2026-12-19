@@ -324,6 +324,7 @@ pub async fn start_transcription(
             }
 
             singing_score.set(0.0);
+            super::song_detection::clear_song_detection(&fan_app);
             let _ = fan_app.emit(
                 crate::events::EVENT_SINGING_LEVEL,
                 crate::events::SingingLevelPayload { score: 0.0 },
@@ -411,6 +412,10 @@ pub async fn start_transcription(
                 );
                 let direct_found = run_direct_detection(&app_clone, &transcript);
                 run_concordance_detection(&app_clone, &transcript);
+                // Songs: skipped when the utterance is a spoken verse reference.
+                if !direct_found {
+                    super::song_detection::run_song_detection(&app_clone, &transcript, is_final);
+                }
                 if !is_final {
                     return;
                 }

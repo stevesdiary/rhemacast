@@ -90,6 +90,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(Mutex::new(state::AppState::new()))
         .manage(Mutex::new(rhema_detection::DetectionPipeline::new()))
+        .manage(Mutex::new(commands::song_detection::SongDetectionState::new()))
         .manage(Mutex::new(rhema_broadcast::ndi::NdiRuntime::default()))
         .manage(Mutex::new(rhema_detection::DirectDetector::new()))
         .manage(Mutex::new(rhema_detection::DetectionMerger::new()))
@@ -114,6 +115,7 @@ pub fn run() {
             commands::concordance::detect_concordance_words,
             commands::diagnostics::export_diagnostics,
             commands::detection::detect_verses,
+            commands::song_detection::detect_songs,
             commands::detection::detection_status,
             commands::detection::ui_mark,
             commands::detection::semantic_search,
