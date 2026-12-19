@@ -8,6 +8,8 @@ import {
   createSong,
   queueSong,
   updateSectionLyrics,
+  previewSongImport,
+  runSongImport,
 } from "./songs-store"
 import type {
   Song,
@@ -201,5 +203,59 @@ describe("songs-store", () => {
     expect(selected?.sections.find((s) => s.id === 10)?.lyrics).toBe(
       "New lyrics for verse 1"
     )
+  })
+})
+
+describe("song import actions", () => {
+  beforeEach(() => {
+    mockInvoke.mockReset()
+  })
+
+  it("previewSongImport asks the backend and returns the preview untouched", async () => {
+    const preview = {
+      total: 3,
+      newCount: 2,
+      changedCount: 1,
+      unchangedCount: 0,
+      editedInRhemaCount: 0,
+      failedCount: 0,
+      items: [],
+      issues: [],
+      sampleTitles: ["A"],
+    }
+    mockInvoke.mockResolvedValueOnce(preview)
+    await expect(previewSongImport("/tmp/x.vpagd")).resolves.toEqual(preview)
+    expect(mockInvoke).toHaveBeenCalledWith("preview_song_import", {
+      path: "/tmp/x.vpagd",
+    })
+  })
+
+  it("runSongImport sends the confirmation and then refreshes the song list", async () => {
+    const report = {
+      backupPath: "/data/songs.bak-1.db",
+      total: 1,
+      imported: 1,
+      updated: 0,
+      skipped: 0,
+      failed: 0,
+      issues: [],
+      possibleDuplicates: [],
+    }
+    mockInvoke.mockResolvedValueOnce(report).mockResolvedValueOnce([])
+    const result = await runSongImport("/tmp/x.vpagd", { confirmApply: true })
+    expect(result).toEqual(report)
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, "run_song_import", {
+      path: "/tmp/x.vpagd",
+      decisions: { confirmApply: true },
+    })
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, "list_songs")
+  })
+
+  it("runSongImport does not refresh the list when the import fails", async () => {
+    mockInvoke.mockRejectedValueOnce("boom")
+    await expect(
+      runSongImport("/tmp/x.vpagd", { confirmApply: false })
+    ).rejects.toBe("boom")
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
   })
 })
