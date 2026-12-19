@@ -26,7 +26,7 @@ pub struct SongHit {
 }
 
 /// Cut-offs when the voice sounds fully spoken and fully sung.
-const SPOKEN: (f32, f32) = (0.75, 0.92);
+const SPOKEN: (f32, f32) = (0.82, 0.92);
 const SUNG: (f32, f32) = (0.45, 0.75);
 /// A shown song is re-sent when its confidence rises by this much…
 const CONFIDENCE_STEP: f32 = 0.05;
@@ -162,6 +162,14 @@ mod tests {
         assert_eq!(thresholds(-5.0), thresholds(0.0));
         assert_eq!(thresholds(9.0), thresholds(1.0));
         assert_eq!(thresholds(f32::NAN), thresholds(0.0));
+    }
+
+    #[test]
+    fn spoken_voice_needs_a_near_complete_line_for_semantic() {
+        // Real sermon sentences scored up to 0.74 against worship lyrics.
+        assert!(thresholds(0.0).0 >= 0.8);
+        let mut t = SongTracker::new();
+        assert!(t.update(&[cand(1, 0.74, 1)], 0.0, "sermon", 0).is_empty());
     }
 
     #[test]

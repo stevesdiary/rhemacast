@@ -557,4 +557,67 @@ mod tests {
         w.clear();
         assert_eq!(w.with_partial(""), "");
     }
+
+    /// Real-songbook check; runs only when VIDEOPSALM_SAMPLE points at a songbook.
+    /// Prints counts only, never lyrics.
+    #[test]
+    fn real_songbook_songs_are_found_from_their_own_lines() {
+        let Ok(path) = std::env::var("VIDEOPSALM_SAMPLE") else { return; };
+        let db = library(&[]);
+        let source = crate::videopsalm::load_videopsalm_source(std::path::Path::new(&path)).unwrap();
+        db.apply_videopsalm_import(&source, &crate::models::ImportDecisions { confirm_apply: false }, &mut |_, _| {}).unwrap();
+        let index = SongIndex::build(&db).unwrap();
+
+        let (mut tested, mut first, mut top3, mut missing) = (0, 0, 0, 0);
+        for song in &source.songs {
+            // two consecutive non-trivial lyric lines, with one middle word dropped
+            let lines: Vec<&str> = song
+                .sections
+                .iter()
+                .flat_map(|s| s.lyrics.lines())
+                .map(str::trim)
+                .filter(|l| l.split_whitespace().count() >= 3)
+                .collect();
+            if lines.len() < 2 {
+                continue;
+            }
+            let joined = format!("{} {}", lines[0], lines[1]);
+            let mut words: Vec<&str> = joined.split_whitespace().collect();
+            words.remove(words.len() / 2);
+            let hits = index.score_window(&words.join(" "));
+            let id = db
+                .list_songs()
+                .unwrap()
+                .into_iter()
+                .find(|s| s.source_id.as_deref() == song.guid.as_deref())
+                .map(|s| s.id);
+            tested += 1;
+            match hits.iter().position(|h| Some(h.song_id) == id) {
+                Some(0) => { first += 1; top3 += 1 }
+                Some(p) if p < 3 => top3 += 1,
+                Some(_) => {}
+                None => missing += 1,
+            }
+        }
+        eprintln!("REAL-SONGBOOK tested={tested} first={first} top3={top3} missing={missing}");
+
+        // Ordinary preaching must not look like a song while the voice sounds spoken.
+        let sermon = [
+            "brothers and sisters today we are going to talk about faith and how God loves each one of us",
+            "turn with me in your bible and let us look at what the Lord is saying to his people in this season",
+            "I want you to know that the Lord is good all the time and he is worthy of all our praise and thanks",
+            "if you are here today and you do not know Jesus he is calling you to come and receive his grace",
+            "let us pray father we thank you for this day we thank you for your mercy and your love",
+        ];
+        let mut worst = 0.0f32;
+        for text in sermon {
+            for hit in index.score_window(text) {
+                worst = worst.max(hit.score);
+            }
+        }
+        eprintln!("REAL-SONGBOOK sermon-worst-score={worst:.2} (spoken semantic cutoff {:.2})", crate::song_track::thresholds(0.0).0);
+        assert!(worst + 0.05 < crate::song_track::thresholds(0.0).0, "a sermon sentence reached {worst:.2}, too close to the spoken cutoff");
+        assert!(tested >= 40, "too few songs usable for the check: {tested}");
+        assert!(top3 * 10 >= tested * 9, "only {top3}/{tested} songs were in the top 3");
+    }
 }
