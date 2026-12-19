@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Rhema Pro",
   "version": "0.3.4",
-  "identifier": "com.openbezal.rhema-pro",
+  "identifier": "com.rhemacast.rhema-pro",
   "build": {
     "frontendDist": "../build",
     "devUrl": "http://localhost:3000",

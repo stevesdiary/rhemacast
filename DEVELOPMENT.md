@@ -82,7 +82,7 @@ Before building Rhema, ensure your system has the following tools installed:
 ### 1. Clone & Install Frontend Dependencies
 
 ```bash
-git clone https://github.com/openbezal/rhema.git
+git clone https://github.com/stevesdiary/rhema.git
 cd rhema
 bun install
 ```
