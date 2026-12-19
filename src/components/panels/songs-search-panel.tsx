@@ -67,7 +67,7 @@ function HighlightedText({
             <mark
               key={i}
               className={cn(
-                "rounded-[2px] bg-lime-500/25 px-0.5 font-semibold text-foreground",
+                "rounded-xs bg-lime-500/25 px-0.5 font-semibold text-foreground",
                 markClassName
               )}
             >
@@ -113,7 +113,7 @@ function SongSectionRow({
       }}
       title="Click to preview slide (or push live if auto+live is on) • Double-click to present live"
     >
-      <span className="mt-0.5 min-w-[72px] text-[0.6rem] font-medium tracking-wider text-muted-foreground uppercase">
+      <span className="mt-0.5 min-w-18 text-[0.6rem] font-medium tracking-wider text-muted-foreground uppercase">
         {label}
       </span>
       <p className="line-clamp-2 flex-1 text-xs leading-relaxed text-muted-foreground group-hover:text-foreground">
@@ -164,7 +164,7 @@ function SongRow({
       useSongsStore.getState().selectSong(data)
     }
     setExpanded((v) => !v)
-  }, [expanded, fullSong, song.id])
+  }, [fullSong, song.id])
 
   const handleQueueSection = useCallback(
     (section: SongSection) => {
