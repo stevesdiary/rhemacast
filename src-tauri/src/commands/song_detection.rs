@@ -8,7 +8,7 @@
 
 use std::sync::Mutex;
 
-use rhema_songs::{SongHit, SongIndex, SongTier, SongTracker, SongsDb, TranscriptWindow};
+use rhema_songs::{SongHit, SongIndex, SongTracker, SongsDb, TranscriptWindow};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -17,8 +17,10 @@ use crate::state::AppState;
 
 /// How often the library stamp is re-checked.
 const STAMP_CHECK_MS: u64 = 5_000;
-/// Words of recent transcript the matcher looks at.
-const WINDOW_WORDS: usize = 30;
+/// Words of recent transcript the matcher looks at (about three or four sung lines).
+const WINDOW_WORDS: usize = 60;
+/// Fewer words than this is too little to call a song.
+const MIN_CONTEXT_WORDS: usize = 6;
 
 /// What the frontend receives for each suggested song.
 #[derive(Clone, Debug, Serialize)]
@@ -27,7 +29,7 @@ pub struct SongDetectionPayload {
     pub title: String,
     pub author: Option<String>,
     pub confidence: f32,
-    /// "direct" or "semantic"
+    /// Always "direct": songs below 75% are ignored, not shown as a weaker match.
     pub source: String,
     pub matched_line: String,
     pub section_label: String,
@@ -42,10 +44,8 @@ impl From<&SongHit> for SongDetectionPayload {
             title: h.title.clone(),
             author: h.author.clone(),
             confidence: h.confidence,
-            source: match h.tier {
-                SongTier::Direct => "direct".to_string(),
-                SongTier::Semantic => "semantic".to_string(),
-            },
+            // Only matches of at least 75% are ever sent, so every song is "direct".
+            source: "direct".to_string(),
             matched_line: h.matched_line.clone(),
             section_label: h.section_label.clone(),
             transcript_snippet: h.transcript_snippet.clone(),
@@ -116,6 +116,9 @@ impl SongDetectionState {
         } else {
             self.window.with_partial(transcript)
         };
+        if text.split_whitespace().count() < MIN_CONTEXT_WORDS {
+            return Vec::new();
+        }
         let candidates = self.index.score_window(&text);
         self.tracker
             .update(&candidates, singing, transcript, now_ms)
@@ -133,12 +136,21 @@ impl SongDetectionState {
         now_ms: u64,
     ) -> Vec<SongDetectionPayload> {
         self.refresh_index(db, now_ms, true);
+        if text.split_whitespace().count() < MIN_CONTEXT_WORDS {
+            return Vec::new();
+        }
         let candidates = self.index.score_window(text);
         SongTracker::new()
             .update(&candidates, singing, text, now_ms)
             .iter()
             .map(SongDetectionPayload::from)
             .collect()
+    }
+
+    /// Words currently held as context.
+    #[cfg(test)]
+    pub fn window_word_count(&self) -> usize {
+        self.window.with_partial("").split_whitespace().count()
     }
 
     pub fn clear(&mut self) {
@@ -183,18 +195,44 @@ mod tests {
     const SUNRISE: &str = "golden sunrise painting heavens over silent valleys";
 
     #[test]
-    fn payload_serializes_snake_case_with_source_string() {
-        let hit = |tier| SongHit {
-            song_id: 3, title: "T".into(), author: None, confidence: 0.9, tier,
+    fn payload_serializes_snake_case_and_is_always_direct() {
+        let hit = SongHit {
+            song_id: 3, title: "T".into(), author: None, confidence: 0.9,
             matched_line: "l".into(), section_label: "Verse 1".into(),
             transcript_snippet: "s".into(), sounded_sung: true,
         };
-        let direct = serde_json::to_value(SongDetectionPayload::from(&hit(SongTier::Direct))).unwrap();
-        assert_eq!(direct["song_id"], 3);
-        assert_eq!(direct["source"], "direct");
-        assert_eq!(direct["sounded_sung"], true);
-        let semantic = serde_json::to_value(SongDetectionPayload::from(&hit(SongTier::Semantic))).unwrap();
-        assert_eq!(semantic["source"], "semantic");
+        let json = serde_json::to_value(SongDetectionPayload::from(&hit)).unwrap();
+        assert_eq!(json["song_id"], 3);
+        assert_eq!(json["source"], "direct", "songs are never shown as Semantic");
+        assert_eq!(json["sounded_sung"], true);
+    }
+
+    #[test]
+    fn a_short_fragment_is_not_judged_until_there_is_enough_context() {
+        let db = temp_db("context");
+        add_song(&db, "Holy", "holy holy mighty redeemer\nlamb of god who reigns forever");
+        let mut state = SongDetectionState::new();
+        // 4 words is too little to call a song, even though they are a whole lyric line
+        assert!(state.process(&db, "holy holy mighty redeemer", true, 1.0, 0).is_empty());
+        // the next line arrives: together the window now holds enough to decide
+        let hits = state.process(&db, "lamb of god who reigns forever", true, 1.0, 2_000);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Holy");
+    }
+
+    #[test]
+    fn earlier_lines_stay_in_context_for_about_sixty_words() {
+        let db = temp_db("memory");
+        add_song(&db, "River Song", &format!("{RIVER}\nsecond verse words are right here today"));
+        let mut state = SongDetectionState::new();
+        state.process(&db, RIVER, true, 1.0, 0);
+        // many unrelated words later, the first line is still within the window
+        let filler = "um okay so as I was saying we should all remember this simple thing";
+        for i in 0..2 {
+            state.process(&db, filler, true, 1.0, 100 + i);
+        }
+        assert!(state.window_word_count() <= 60);
+        assert!(state.window_word_count() > 30, "context should be more than 30 words");
     }
 
     #[test]

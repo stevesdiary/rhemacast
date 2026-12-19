@@ -20,6 +20,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { PlusIcon, Trash2Icon, SparklesIcon, MusicIcon, CheckIcon } from "lucide-react"
 import { toast } from "sonner"
+import { createAutosaveDebouncer, formLoadKey } from "@/lib/song-autosave"
 import { updateSong } from "@/stores/songs-store"
 import { useQueueStore } from "@/stores"
 import type { SongWithSections, SongSection, SectionType } from "@/types"
@@ -140,7 +141,8 @@ export function EditSongDialog({
   const [rawPasteText, setRawPasteText] = useState("")
   const [isSaving, setIsSaving] = useState(false)
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved">("idle")
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autosaveRef = useRef(createAutosaveDebouncer())
+  const loadedKeyRef = useRef<string | null>(null)
   const isDirtyRef = useRef(false)
 
   const latestStateRef = useRef({
@@ -180,15 +182,17 @@ export function EditSongDialog({
   ])
 
   useEffect(() => {
-    return () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current)
-      }
-    }
+    const debouncer = autosaveRef.current
+    return () => debouncer.cancel()
   }, [])
 
-  // Reset/populate form whenever the dialog opens with a new song
+  // Fill the form when the dialog opens or a different song is loaded. An
+  // autosave returns a refreshed copy of the same song; reloading the form then
+  // would remount the fields and move the cursor while the person is typing.
   useEffect(() => {
+    const key = formLoadKey(song, open)
+    if (key === loadedKeyRef.current) return
+    loadedKeyRef.current = key
     if (!song) return
     setTitle(song.song.title)
     setAuthor(song.song.author ?? "")
@@ -292,19 +296,14 @@ export function EditSongDialog({
   const triggerAutosave = () => {
     isDirtyRef.current = true
     setAutosaveStatus("idle")
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-    }
-    autosaveTimerRef.current = setTimeout(() => {
+    autosaveRef.current.schedule(() => {
       void persistChanges(false)
-    }, 800)
+    })
   }
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && isDirtyRef.current) {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current)
-      }
+      autosaveRef.current.cancel()
       void persistChanges(false)
     }
     onOpenChange(nextOpen)

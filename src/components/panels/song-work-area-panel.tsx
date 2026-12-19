@@ -24,6 +24,7 @@ import { generateSongSlides, type SongSlide } from "@/lib/song-slides"
 import { previewSongSlide, presentSongSlide } from "@/hooks/use-broadcast"
 import { EditSongDialog } from "@/components/songs/edit-song-dialog"
 import { CreateSongDialog } from "@/components/songs/create-song-dialog"
+import { createAutosaveDebouncer } from "@/lib/song-autosave"
 
 export function SongWorkAreaPanel() {
   const selectedSong = useSongsStore((s) => s.selectedSong)
@@ -42,7 +43,7 @@ export function SongWorkAreaPanel() {
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState("")
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved">("idle")
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autosaveRef = useRef(createAutosaveDebouncer())
 
   const listContainerRef = useRef<HTMLDivElement>(null)
 
@@ -54,11 +55,8 @@ export function SongWorkAreaPanel() {
 
   // Clear autosave timer on unmount
   useEffect(() => {
-    return () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current)
-      }
-    }
+    const debouncer = autosaveRef.current
+    return () => debouncer.cancel()
   }, [])
 
   // Auto-scroll active slide into view smoothly (skip when editing to prevent jumping)
@@ -154,9 +152,7 @@ export function SongWorkAreaPanel() {
 
   const handleCancelEdit = (e?: React.MouseEvent) => {
     e?.stopPropagation()
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-    }
+    autosaveRef.current.cancel()
     setEditingSlideId(null)
     setEditingText("")
     setAutosaveStatus("idle")
@@ -238,13 +234,11 @@ export function SongWorkAreaPanel() {
   // Debounced typing autosave
   const handleTextChange = (text: string, slide: SongSlide) => {
     setEditingText(text)
-    setAutosaveStatus("saving")
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-    }
-    autosaveTimerRef.current = setTimeout(() => {
+    // "Saving…" shows only while the save is actually running, not while waiting.
+    setAutosaveStatus("idle")
+    autosaveRef.current.schedule(() => {
       void handleSaveInline(slide, false, text)
-    }, 600)
+    })
   }
 
   // Add whole song to schedule queue
@@ -579,10 +573,14 @@ export function SongWorkAreaPanel() {
                       <Textarea
                         value={editingText}
                         onChange={(e) => handleTextChange(e.target.value, slide)}
-                        onBlur={() => void handleSaveInline(slide, false)}
+                        onBlur={() => {
+                          autosaveRef.current.cancel()
+                          void handleSaveInline(slide, false)
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                             e.preventDefault()
+                            autosaveRef.current.cancel()
                             void handleSaveInline(slide, true)
                           } else if (e.key === "Escape") {
                             e.preventDefault()
@@ -595,7 +593,7 @@ export function SongWorkAreaPanel() {
                         placeholder="Type lyrics here..."
                       />
                       <div className="flex justify-between items-center text-[0.62rem] text-muted-foreground px-0.5">
-                        <span>Autosaves on typing • Press Cmd+Enter to finish • Esc to cancel</span>
+                        <span>Autosaves 2 seconds after you stop typing • Press Cmd+Enter to finish • Esc to cancel</span>
                       </div>
                     </div>
                   ) : (

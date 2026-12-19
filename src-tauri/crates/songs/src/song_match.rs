@@ -36,7 +36,8 @@ const EXTRA_LINE_BONUS: f32 = 0.075;
 const MAX_EXTRA_LINES: usize = 2;
 const MIN_REPORTED_SCORE: f32 = 0.2;
 const MAX_CANDIDATES: usize = 5;
-const MAX_WINDOW_WORDS: usize = 40;
+/// Window words are tracked in a 64-bit mask, so this cannot exceed 64.
+const MAX_WINDOW_WORDS: usize = 60;
 
 struct SongEntry {
     id: i64,
@@ -615,8 +616,8 @@ mod tests {
                 worst = worst.max(hit.score);
             }
         }
-        eprintln!("REAL-SONGBOOK sermon-worst-score={worst:.2} (spoken semantic cutoff {:.2})", crate::song_track::thresholds(0.0).0);
-        assert!(worst + 0.05 < crate::song_track::thresholds(0.0).0, "a sermon sentence reached {worst:.2}, too close to the spoken cutoff");
+        eprintln!("REAL-SONGBOOK sermon-worst-score={worst:.2} (spoken cutoff {:.2})", crate::song_track::accept_threshold(0.0));
+        assert!(worst + 0.05 < crate::song_track::accept_threshold(0.0), "a sermon sentence reached {worst:.2}, too close to the spoken cutoff");
         assert!(tested >= 40, "too few songs usable for the check: {tested}");
         assert!(top3 * 10 >= tested * 9, "only {top3}/{tested} songs were in the top 3");
     }
