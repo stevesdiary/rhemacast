@@ -16,6 +16,7 @@ import {
   UploadIcon,
   PencilIcon,
   LanguagesIcon,
+  FilmIcon,
 } from "lucide-react"
 import { useQueueStore } from "@/stores"
 import { useSettingsStore } from "@/stores/settings-store"
@@ -32,7 +33,12 @@ import type {
   QueueItem,
   SongWithSections,
 } from "@/types"
-import { isVerseQueueItem, isSongQueueItem, isConcordanceQueueItem } from "@/types"
+import {
+  isVerseQueueItem,
+  isSongQueueItem,
+  isConcordanceQueueItem,
+  isMediaQueueItem,
+} from "@/types"
 
 function selectScheduleItem(index: number, options?: { forceLive?: boolean }) {
   void remoteActions.selectQueueItem(index, options)
@@ -66,17 +72,22 @@ function ScheduleItemRow({
 
   const isSong = isSongQueueItem(item)
   const isConcordance = isConcordanceQueueItem(item)
+  const isMedia = isMediaQueueItem(item)
   const title = isVerseQueueItem(item)
     ? item.reference
     : isSongQueueItem(item)
       ? `${item.song.song.title}${item.section ? ` (${item.section.section_type} ${item.section.section_number})` : ""}`
-      : `${item.entry.lemma} • ${item.entry.translit} (${item.entry.strongs_number})`
+      : isMediaQueueItem(item)
+        ? item.media.name
+        : `${item.entry.lemma} • ${item.entry.translit} (${item.entry.strongs_number})`
 
   const subtitle = isVerseQueueItem(item)
     ? item.verse.text?.slice(0, 45) + "..."
     : isSongQueueItem(item)
       ? item.song.song.author || `${item.song.sections.length} sections`
-      : item.entry.strongs_def.slice(0, 45) + "..."
+      : isMediaQueueItem(item)
+        ? item.media.kind
+        : item.entry.strongs_def.slice(0, 45) + "..."
 
   return (
     <div
@@ -93,7 +104,9 @@ function ScheduleItemRow({
     >
       <GripVerticalIcon className="size-3 shrink-0 text-muted-foreground/30 opacity-0 transition-opacity group-hover:opacity-100" />
 
-      {isSong ? (
+      {isMedia ? (
+        <FilmIcon className="size-3.5 shrink-0 text-purple-500/80" />
+      ) : isSong ? (
         <MusicIcon className="size-3.5 shrink-0 text-emerald-500/80" />
       ) : isConcordance ? (
         <LanguagesIcon className="size-3.5 shrink-0 text-amber-500/80" />

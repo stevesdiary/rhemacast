@@ -1,4 +1,5 @@
 import { canAutoPresent } from "@/lib/auto-present-gate"
+import { goLive, preview } from "@/lib/go-live-media"
 import {
   presentVerse,
   presentSongSlide,
@@ -17,6 +18,7 @@ import {
   isVerseQueueItem,
   isSongQueueItem,
   isConcordanceQueueItem,
+  isMediaQueueItem,
 } from "@/types"
 
 /**
@@ -95,6 +97,8 @@ export async function dispatchQueueItem(
         )
       }
     }
+  } else if (isMediaQueueItem(item)) {
+    await (shouldPresentLive ? goLive(item.media) : preview(item.media))
   } else if (isConcordanceQueueItem(item)) {
     if (shouldPresentLive) {
       presentConcordance(item.entry)

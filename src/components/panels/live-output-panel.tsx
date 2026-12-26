@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
 import { MediaView } from "@/components/ui/media-view"
+import { LivePlaybackBar } from "./live-playback-bar"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { useBroadcastStore, useBibleStore } from "@/stores"
@@ -117,6 +118,11 @@ export function LiveOutputPanel() {
           <CanvasVerse theme={activeTheme} verse={verseData} className="h-full w-full" />
         )}
       </div>
+      {isLive && liveMedia && liveMedia.kind !== "image" && (
+        <div className="shrink-0 px-2 pb-1.5">
+          <LivePlaybackBar />
+        </div>
+      )}
     </div>
   )
 }

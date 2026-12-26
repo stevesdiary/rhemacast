@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
-import { MediaView } from "@/components/ui/media-view"
+import { PreviewMedia } from "./preview-media"
 import { useBibleStore, useBroadcastStore } from "@/stores"
 import { bibleActions } from "@/hooks/use-bible"
 import { toVerseRenderData } from "@/hooks/use-broadcast"
@@ -60,7 +60,8 @@ export function PreviewPanel() {
       <PanelHeader title="Program preview" />
       <div className="flex h-full w-full min-h-0 flex-1 items-center justify-center p-2">
         {previewMedia ? (
-          <MediaView
+          <PreviewMedia
+            key={previewMedia.startToken}
             media={previewMedia}
             aspect={activeTheme.resolution.width / activeTheme.resolution.height}
           />

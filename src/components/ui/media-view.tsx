@@ -52,6 +52,10 @@ function Video({
       muted
       playsInline
       preload="metadata"
+      // A nudge past zero makes WebKit paint the first frame of a still video.
+      onLoadedMetadata={(e) => {
+        if (!e.currentTarget.currentTime) e.currentTarget.currentTime = 0.001
+      }}
       className="absolute inset-0 h-full w-full"
       style={style}
     />

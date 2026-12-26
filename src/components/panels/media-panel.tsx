@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
-import { ChevronLeftIcon, ChevronRightIcon, FilmIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, FilmIcon, ListPlusIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { MEDIA_EXTENSIONS } from "@/lib/media-kind"
-import { reconcileOutputStatus } from "@/lib/broadcast-output-control"
+import { goLive } from "@/lib/go-live-media"
 import { MediaTransport } from "./media-transport"
-import { MAIN_OUTPUT_ID } from "@/types"
-import { goLiveWithMedia, previewMedia } from "@/lib/present-media"
+import { previewMedia } from "@/lib/present-media"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useMediaStore } from "@/stores/media-store"
 import { useSlideshowStore } from "@/stores/slideshow-store"
+import { useQueueStore } from "@/stores/queue-store"
 import type { FitMode, MediaItem, MediaKind } from "@/types"
 
 const FILTERS: Array<{ value: MediaKind | "all"; label: string }> = [
@@ -38,28 +38,16 @@ async function addFiles() {
   }
 }
 
-/** Asks the OS: the stored status goes stale when the outputs dialog is closed. */
-async function mainOutputOnAir(): Promise<boolean> {
-  const main = useBroadcastStore.getState().outputs.find((o) => o.id === MAIN_OUTPUT_ID)
-  if (!main) return false
-  await reconcileOutputStatus(main)
-  const status = useBroadcastStore.getState().outputStatus[MAIN_OUTPUT_ID]
-  return Boolean(status?.previewOpen || status?.ndiActive)
-}
-
-async function goLive(item: MediaItem) {
-  try {
-    const result = await goLiveWithMedia(item, mainOutputOnAir)
-    if (result === "missing") {
-      toast.error("File not found", { description: item.path })
-    } else if (result === "no-output") {
-      toast.error("Open the Main output first", {
-        description: "Video and audio play through the Main output.",
-      })
-    }
-  } catch (error) {
-    toast.error("Could not go live", { description: String(error) })
-  }
+function addToSchedule(item: MediaItem) {
+  useQueueStore.getState().addItem({
+    id: crypto.randomUUID(),
+    type: "media",
+    media: item,
+    reference: item.name,
+    added_at: Date.now(),
+    source: "manual",
+  })
+  toast.success("Added to schedule", { description: item.name })
 }
 
 function Thumbnail({ item, missing }: { item: MediaItem; missing: boolean }) {
@@ -157,6 +145,19 @@ function MediaRow({
           ))}
         </div>
       )}
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        disabled={missing}
+        title="Add to schedule"
+        onClick={(e) => {
+          e.stopPropagation()
+          addToSchedule(item)
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <ListPlusIcon className="size-3" />
+      </Button>
       <Button
         variant="ghost"
         size="icon-xs"
