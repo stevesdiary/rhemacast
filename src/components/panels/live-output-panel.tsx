@@ -2,6 +2,8 @@ import { useEffect } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
 import { MediaView } from "@/components/ui/media-view"
+import { goLive } from "@/lib/go-live-media"
+import { previewedItem } from "@/lib/present-media"
 import { LivePlaybackBar } from "./live-playback-bar"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
@@ -47,6 +49,13 @@ export function LiveOutputPanel() {
   }, [activeTranslationId])
 
   const handleGoLive = (checked: boolean) => {
+    // A previewed file goes on air as the preview has it. goLive turns the
+    // switch on itself, and leaves it off if the output cannot take the file.
+    const previewed = checked ? previewedItem() : null
+    if (previewed) {
+      void goLive(previewed)
+      return
+    }
     useBroadcastStore.getState().setLive(checked)
     // Going live with nothing presented yet: present the current preview
     // verse so the output isn't blank.

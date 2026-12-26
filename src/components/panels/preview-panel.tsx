@@ -61,7 +61,7 @@ export function PreviewPanel() {
       <div className="flex h-full w-full min-h-0 flex-1 items-center justify-center p-2">
         {previewMedia ? (
           <PreviewMedia
-            key={previewMedia.startToken}
+            key={previewMedia.id}
             media={previewMedia}
             aspect={activeTheme.resolution.width / activeTheme.resolution.height}
           />

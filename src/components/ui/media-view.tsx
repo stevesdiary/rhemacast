@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react"
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react"
 import { MusicIcon } from "lucide-react"
 import { followPlayback } from "@/lib/follow-playback"
 import type { FitMode, MediaPayload } from "@/types"
@@ -36,21 +36,34 @@ function Video({
   src,
   style,
   follow,
+  videoRef,
+  onPlayback,
+  muted = true,
 }: {
+  videoRef?: RefObject<HTMLVideoElement | null>
+  onPlayback?: (el: HTMLVideoElement) => void
+  muted?: boolean
   src: string
   style: CSSProperties
   follow?: { time: number; playing: boolean } | null
 }) {
-  const ref = useRef<HTMLVideoElement>(null)
+  const own = useRef<HTMLVideoElement>(null)
+  const ref = videoRef ?? own
+  const report = onPlayback && (() => ref.current && onPlayback(ref.current))
   useEffect(() => {
     if (ref.current && follow) followPlayback(ref.current, follow)
-  }, [follow])
+  }, [follow, ref])
   return (
     <video
       ref={ref}
       src={src}
-      muted
+      muted={muted}
       playsInline
+      onTimeUpdate={report}
+      onDurationChange={report}
+      onSeeked={report}
+      onPlay={report}
+      onPause={report}
       preload="metadata"
       // A nudge past zero makes WebKit paint the first frame of a still video.
       onLoadedMetadata={(e) => {
@@ -67,7 +80,14 @@ export function MediaView({
   media,
   aspect,
   follow,
+  videoRef,
+  onPlayback,
+  muted,
 }: {
+  videoRef?: RefObject<HTMLVideoElement | null>
+  onPlayback?: (el: HTMLVideoElement) => void
+  /** Panels are silent unless they ask not to be. */
+  muted?: boolean
   media: MediaPayload
   aspect: number
   /** Playback on the output, for a video panel to keep step with. */
@@ -85,7 +105,15 @@ export function MediaView({
         ) : media.kind === "image" ? (
           <img src={media.url} alt={media.name} className="absolute inset-0 h-full w-full" style={style} />
         ) : media.kind === "video" ? (
-          <Video key={media.url} src={media.url} style={style} follow={follow} />
+          <Video
+            key={media.url}
+            src={media.url}
+            style={style}
+            follow={follow}
+            videoRef={videoRef}
+            onPlayback={onPlayback}
+            muted={muted}
+          />
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-2 text-white/70">
             <MusicIcon className="size-8" />

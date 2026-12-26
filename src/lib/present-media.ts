@@ -5,7 +5,27 @@ import type { MediaItem, MediaPayload } from "@/types"
 
 let token = 0
 
-function toPayload(item: MediaItem): MediaPayload {
+/** Where the preview has got to in the file it shows. */
+interface Cue {
+  id: string
+  time: number
+  playing: boolean
+}
+
+let cue: Cue | null = null
+let inPreview: MediaItem | null = null
+
+export function reportPreview(id: string, time: number, playing: boolean): void {
+  if (inPreview?.id === id) cue = { id, time, playing }
+}
+
+/** The file showing in the preview, if any. */
+export function previewedItem(): MediaItem | null {
+  const shown = useBroadcastStore.getState().previewMedia
+  return shown && inPreview?.id === shown.id ? inPreview : null
+}
+
+function toPayload(item: MediaItem, from?: Cue | null): MediaPayload {
   // Time-based, so a reloaded window never reuses a token an output still holds.
   token = Math.max(Date.now(), token + 1)
   return {
@@ -16,8 +36,8 @@ function toPayload(item: MediaItem): MediaPayload {
     fit: item.fit,
     loop: false,
     volume: useBroadcastStore.getState().liveMedia?.volume ?? 1,
-    paused: false,
-    startAt: 0,
+    paused: from ? !from.playing : false,
+    startAt: from?.time ?? 0,
     startToken: token,
   }
 }
@@ -28,8 +48,14 @@ export function presentMedia(
   { preview = true }: { preview?: boolean } = {}
 ): void {
   const store = useBroadcastStore.getState()
-  const payload = toPayload(item)
-  if (preview) store.setPreviewMedia(payload)
+  // A video in the preview goes on air exactly as the preview has it.
+  const cued =
+    item.kind === "video" && previewedItem()?.id === item.id && cue?.id === item.id
+  const payload = toPayload(item, cued ? cue : null)
+  if (preview) {
+    inPreview = item
+    store.setPreviewMedia(payload)
+  }
   store.setLiveMedia(payload, { goLive: true })
 }
 
@@ -61,5 +87,9 @@ export async function goLiveWithMedia(
 
 /** Show a media item in the program preview without making it live. */
 export function previewMedia(item: MediaItem): void {
+  if (previewedItem()?.id !== item.id) {
+    cue = { id: item.id, time: 0, playing: false }
+  }
+  inPreview = item
   useBroadcastStore.getState().setPreviewMedia(toPayload(item))
 }
