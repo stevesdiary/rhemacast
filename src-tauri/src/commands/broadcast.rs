@@ -133,7 +133,7 @@ pub async fn open_broadcast_window(
         window
     } else {
         log::info!("open_broadcast_window: creating window '{label}'");
-        WebviewWindowBuilder::new(
+        let builder = WebviewWindowBuilder::new(
             &app,
             &label,
             WebviewUrl::App(window_url(&output_id).into()),
@@ -145,9 +145,12 @@ pub async fn open_broadcast_window(
         .skip_taskbar(false)
         .focused(false)
         .decorations(false)
-        .fullscreen(true)
-        .minimizable(false)
-        .build()
+        .minimizable(false);
+        // macOS native full screen removes the Dock altogether; it gets the
+        // "simple" kind after `show`, below.
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.fullscreen(true);
+        builder.build()
         .map_err(|e| {
             log::error!("open_broadcast_window: window build failed: {e}");
             e.to_string()
@@ -179,6 +182,38 @@ pub async fn open_broadcast_window(
         log::error!("open_broadcast_window: show failed: {e}");
         e.to_string()
     })?;
+    // Full screen is applied once the window is visible on its target screen.
+    // A screen the audience sees must never show the Dock or taskbar.
+    let on_operator_screen = app
+        .get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten())
+        .is_some_and(|m| m.position() == pos);
+    // On the operator's own screen the Dock and menu bar come back on hover.
+    #[cfg(target_os = "macos")]
+    {
+        let result = if on_operator_screen {
+            window.set_simple_fullscreen(true)
+        } else {
+            window.set_fullscreen(true)
+        };
+        if let Err(e) = result {
+            log::error!("open_broadcast_window: full screen failed: {e}");
+        }
+    }
+    // The builder went full screen before the window was moved, so Windows can
+    // leave the taskbar over it. Apply it again where the window now is, and
+    // stay on top of the taskbar on a screen the operator is not working on.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let result = window
+            .set_fullscreen(false)
+            .and_then(|()| window.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x: pos.x, y: pos.y })))
+            .and_then(|()| window.set_fullscreen(true))
+            .and_then(|()| window.set_always_on_top(!on_operator_screen));
+        if let Err(e) = result {
+            log::error!("open_broadcast_window: full screen failed: {e}");
+        }
+    }
     let _ = window.set_focus();
     log::info!("open_broadcast_window: '{label}' shown at ({},{}) {}x{}", pos.x, pos.y, size.width, size.height);
 
@@ -195,6 +230,9 @@ pub async fn close_broadcast_window(
 ) -> Result<(), String> {
     let label = window_label(&output_id)?;
     if let Some(window) = app.get_webview_window(&label) {
+        // Gives the Dock and menu bar back their usual behaviour.
+        #[cfg(target_os = "macos")]
+        let _ = window.set_simple_fullscreen(false);
         let ndi_active = runtime
             .lock()
             .map_err(|e| e.to_string())?
