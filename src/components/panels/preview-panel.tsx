@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
+import { MediaView } from "@/components/ui/media-view"
 import { useBibleStore, useBroadcastStore } from "@/stores"
 import { bibleActions } from "@/hooks/use-bible"
 import { toVerseRenderData } from "@/hooks/use-broadcast"
@@ -27,6 +28,17 @@ export function PreviewPanel() {
         .catch(() => {})
     }
   }, [activeTranslationId])
+  // Picking another verse replaces previewed media.
+  useEffect(
+    () =>
+      useBibleStore.subscribe((state, prev) => {
+        if (state.selectedVerse !== prev.selectedVerse) {
+          useBroadcastStore.getState().setPreviewMedia(null)
+        }
+      }),
+    []
+  )
+  const previewMedia = useBroadcastStore((s) => s.previewMedia)
   const themes = useBroadcastStore((s) => s.themes)
   const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
   const previewVerse = useBroadcastStore((s) => s.previewVerse)
@@ -47,7 +59,14 @@ export function PreviewPanel() {
     >
       <PanelHeader title="Program preview" />
       <div className="flex h-full w-full min-h-0 flex-1 items-center justify-center p-2">
-        <CanvasVerse theme={activeTheme} verse={verseData} className="h-full w-full" />
+        {previewMedia ? (
+          <MediaView
+            media={previewMedia}
+            aspect={activeTheme.resolution.width / activeTheme.resolution.height}
+          />
+        ) : (
+          <CanvasVerse theme={activeTheme} verse={verseData} className="h-full w-full" />
+        )}
       </div>
     </div>
   )

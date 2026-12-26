@@ -5,7 +5,7 @@ export type {
   TranscriptEventPayload,
 } from "./transcript"
 export type { Translation, Book, Verse, CrossReference } from "./bible"
-export type { FitMode, MediaItem, MediaKind } from "./media"
+export type { FitMode, MediaItem, MediaKind, MediaPayload } from "./media"
 export type {
   QueueItem,
   QueueItemType,

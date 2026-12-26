@@ -7,6 +7,8 @@ import { preloadThemeImages, themeImageCache } from "@/lib/theme-image-cache"
 import { normalizeTheme } from "@/lib/theme-migrations"
 import "./broadcast-fonts.css"
 import type { BroadcastTheme, VerseRenderData } from "@/types/broadcast"
+import type { MediaPayload } from "@/types/media"
+import { fitRect } from "@/lib/media-fit"
 import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
 
 /** Convert Uint8Array/Uint8ClampedArray to base64 using Function.apply (avoids spread stack overflow) */
@@ -31,6 +33,7 @@ const OUTPUT_ID =
 interface BroadcastPayload {
   theme: BroadcastTheme
   verse: VerseRenderData | null
+  media?: MediaPayload | null
 }
 
 function BroadcastCanvas() {
@@ -46,6 +49,8 @@ function BroadcastCanvas() {
   const lastPushRef = useRef(0)
   const pushingRef = useRef(false)
   const pushNdiBurstRef = useRef<(() => void) | null>(null)
+  // Only the current picture is kept: photos are large once decoded.
+  const imageRef = useRef<HTMLImageElement | null>(null)
 
   const logDebug = useCallback((message: string, meta?: unknown) => {
     if (!import.meta.env.DEV) return
@@ -70,9 +75,20 @@ function BroadcastCanvas() {
       return
     }
 
-    const { theme, verse } = data
+    const { theme, verse, media } = data
     canvas.width = theme.resolution.width
     canvas.height = theme.resolution.height
+    if (media) {
+      ctx.fillStyle = "#000"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const img = imageRef.current
+      if (media.kind === "image" && img?.src === media.url && img.complete) {
+        const size = { width: img.naturalWidth, height: img.naturalHeight }
+        const rect = fitRect(size, canvas, media.fit)
+        ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height)
+      }
+      return
+    }
     const result = renderVerse(ctx, theme, verse, {
       scale: 1,
       imageCache: themeImageCache(),
@@ -95,6 +111,24 @@ function BroadcastCanvas() {
       })
     },
     [draw, logDebug]
+  )
+
+  const loadImage = useCallback(
+    (url: string) => {
+      if (imageRef.current?.src === url) return
+      const img = new Image()
+      // Without this the canvas is tainted and NDI cannot read it.
+      img.crossOrigin = "anonymous"
+      img.onload = () => {
+        if (imageRef.current !== img) return // a newer picture won
+        draw()
+        pushNdiBurstRef.current?.()
+      }
+      img.onerror = () => console.warn("[broadcast-output] image failed to load")
+      img.src = url
+      imageRef.current = img
+    },
+    [draw]
   )
 
   const pushNdiFrame = useCallback(async () => {
@@ -185,6 +219,9 @@ function BroadcastCanvas() {
           theme: normalizeTheme(event.payload.theme),
         }
         preloadThemeAssets(event.payload.theme)
+        const media = event.payload.media
+        if (media?.kind === "image") loadImage(media.url)
+        else imageRef.current = null
         logDebug("Received broadcast:verse-update", {
           hasVerse: Boolean(event.payload.verse),
           themeId: event.payload.theme.id,
@@ -248,7 +285,7 @@ function BroadcastCanvas() {
       unlisten.then((fn) => fn())
       unlistenNdiConfig.then((fn) => fn())
     }
-  }, [draw, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst])
+  }, [draw, loadImage, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst])
 
   // Slow keepalive: push one frame every 2s if idle (prevents NDI receivers from dropping the source)
   useEffect(() => {

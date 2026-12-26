@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
+import { MediaView } from "@/components/ui/media-view"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { useBroadcastStore, useBibleStore } from "@/stores"
@@ -11,6 +12,7 @@ export function LiveOutputPanel() {
   const isLive = useBroadcastStore((s) => s.isLive)
   const autoLive = useBroadcastStore((s) => s.autoLive)
   const liveVerse = useBroadcastStore((s) => s.liveVerse)
+  const liveMedia = useBroadcastStore((s) => s.liveMedia)
   const themes = useBroadcastStore((s) => s.themes)
   const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
   const activeTranslationId = useBibleStore((s) => s.activeTranslationId)
@@ -46,7 +48,8 @@ export function LiveOutputPanel() {
     useBroadcastStore.getState().setLive(checked)
     // Going live with nothing presented yet: present the current preview
     // verse so the output isn't blank.
-    if (checked && !useBroadcastStore.getState().liveVerse) {
+    const { liveVerse: current, liveMedia: media } = useBroadcastStore.getState()
+    if (checked && !current && !media) {
       const selected = useBibleStore.getState().selectedVerse
       if (selected) void presentVerse(selected)
     }
@@ -103,7 +106,14 @@ export function LiveOutputPanel() {
           !isLive && "opacity-40"
         )}
       >
-        <CanvasVerse theme={activeTheme} verse={verseData} className="h-full w-full" />
+        {isLive && liveMedia ? (
+          <MediaView
+            media={liveMedia}
+            aspect={activeTheme.resolution.width / activeTheme.resolution.height}
+          />
+        ) : (
+          <CanvasVerse theme={activeTheme} verse={verseData} className="h-full w-full" />
+        )}
       </div>
     </div>
   )

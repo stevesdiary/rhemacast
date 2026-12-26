@@ -5,6 +5,7 @@ import type {
   BroadcastOutput,
   BroadcastOutputStatus,
   BroadcastTheme,
+  MediaPayload,
   Verse,
   VerseRenderData,
 } from "@/types"
@@ -31,6 +32,10 @@ interface BroadcastState {
   isLive: boolean
   liveVerse: VerseRenderData | null
   previewVerse: VerseRenderData | null
+  // Media on the live output / in the preview. Mutually exclusive with the
+  // verse of the same slot: presenting one clears the other.
+  liveMedia: MediaPayload | null
+  previewMedia: MediaPayload | null
   // The Verse the live output was presented from, kept so it can be
   // re-presented (e.g. after a translation change). Preview selection never
   // writes this — only an explicit present does.
@@ -58,6 +63,8 @@ interface BroadcastState {
   setLive: (live: boolean) => void
   setLiveVerse: (verse: VerseRenderData | null, source?: Verse | null) => void
   setPreviewVerse: (verse: VerseRenderData | null) => void
+  setLiveMedia: (media: MediaPayload | null) => void
+  setPreviewMedia: (media: MediaPayload | null) => void
   setAutoLive: (auto: boolean) => void
   syncBroadcastOutput: () => void
   syncBroadcastOutputFor: (outputId: string) => void
@@ -136,6 +143,7 @@ function emitDraftToBroadcast(state: BroadcastState): void {
     void emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
       theme: state.draftTheme,
       verse,
+      media: state.isLive ? state.liveMedia : null,
     }).catch(() => {})
   }
 }
@@ -186,6 +194,8 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   isLive: false,
   liveVerse: null,
   previewVerse: null,
+  liveMedia: null,
+  previewMedia: null,
   liveSourceVerse: null,
   autoLive: true,
   isDesignerOpen: false,
@@ -289,6 +299,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     void emitTo(outputWindowLabel(outputId), "broadcast:verse-update", {
       theme,
       verse: s.isLive ? s.liveVerse : null,
+      media: s.isLive ? s.liveMedia : null,
     }).catch(() => {})
   },
   syncBroadcastOutput: () => {
@@ -375,10 +386,15 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     get().syncBroadcastOutput()
   },
   setLiveVerse: (liveVerse, source = null) => {
-    set({ liveVerse, liveSourceVerse: source })
+    set({ liveVerse, liveSourceVerse: source, liveMedia: null })
     get().syncBroadcastOutput()
   },
-  setPreviewVerse: (previewVerse) => set({ previewVerse }),
+  setPreviewVerse: (previewVerse) => set({ previewVerse, previewMedia: null }),
+  setLiveMedia: (liveMedia) => {
+    set({ liveMedia, liveVerse: null, liveSourceVerse: null })
+    get().syncBroadcastOutput()
+  },
+  setPreviewMedia: (previewMedia) => set({ previewMedia, previewVerse: null }),
   setAutoLive: (autoLive) => set({ autoLive }),
 
   // Designer

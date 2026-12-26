@@ -11,3 +11,18 @@ export interface MediaItem {
   kind: MediaKind
   fit: FitMode
 }
+
+/** What an output window needs to show one media item. */
+export interface MediaPayload {
+  id: string
+  name: string
+  /** Asset-protocol URL of the file. */
+  url: string
+  kind: MediaKind
+  fit: FitMode
+  loop: boolean
+  /** Seconds to start from; non-zero when an output joins mid-playback. */
+  startAt: number
+  /** Changes on every presentation, so presenting the same file restarts it. */
+  startToken: number
+}
