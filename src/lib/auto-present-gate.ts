@@ -1,4 +1,5 @@
 import { useBroadcastStore } from "@/stores/broadcast-store"
+import { useSlideshowStore } from "@/stores/slideshow-store"
 import type { MediaKind } from "@/types/media"
 
 /**
@@ -20,5 +21,6 @@ export function autoPresentAllowed(state: {
 
 export function canAutoPresent(): boolean {
   const { autoLive, isLive, liveMedia } = useBroadcastStore.getState()
-  return autoPresentAllowed({ autoLive, isLive, liveMedia, slideshowActive: false })
+  const slideshowActive = useSlideshowStore.getState().active
+  return autoPresentAllowed({ autoLive, isLive, liveMedia, slideshowActive })
 }

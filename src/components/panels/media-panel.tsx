@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
-import { FilmIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, FilmIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -12,6 +12,7 @@ import { MAIN_OUTPUT_ID } from "@/types"
 import { presentMedia, previewMedia } from "@/lib/present-media"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useMediaStore } from "@/stores/media-store"
+import { useSlideshowStore } from "@/stores/slideshow-store"
 import type { FitMode, MediaItem, MediaKind } from "@/types"
 
 const FILTERS: Array<{ value: MediaKind | "all"; label: string }> = [
@@ -84,7 +85,15 @@ function Thumbnail({ item, missing }: { item: MediaItem; missing: boolean }) {
   )
 }
 
-function MediaRow({ item }: { item: MediaItem }) {
+function MediaRow({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: MediaItem
+  selected: boolean
+  onSelect: (selected: boolean) => void
+}) {
   const missing = useMediaStore((s) => s.missing.has(item.path))
   const isLive = useBroadcastStore((s) => s.isLive && s.liveMedia?.id === item.id)
 
@@ -108,6 +117,17 @@ function MediaRow({ item }: { item: MediaItem }) {
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
     >
+      {item.kind === "image" && (
+        <input
+          type="checkbox"
+          aria-label={`Include ${item.name} in slideshow`}
+          checked={selected}
+          disabled={missing}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onChange={(e) => onSelect(e.target.checked)}
+        />
+      )}
       <Thumbnail item={item} missing={missing} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-xs font-medium" title={item.path}>
@@ -165,15 +185,74 @@ function MediaRow({ item }: { item: MediaItem }) {
   )
 }
 
+function SlideshowBar({ slides }: { slides: MediaItem[] }) {
+  const { active, index, items } = useSlideshowStore()
+  const [seconds, setSeconds] = useState(8)
+  const [loop, setLoop] = useState(true)
+  if (!active && slides.length === 0) return null
+  const store = useSlideshowStore.getState()
+
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-t border-border px-2 py-1.5 text-[0.6875rem]">
+      {active ? (
+        <>
+          <span className="tabular-nums">
+            Slide {index + 1} / {items.length}
+          </span>
+          <Button variant="ghost" size="icon-xs" title="Previous slide" onClick={store.prev}>
+            <ChevronLeftIcon className="size-3" />
+          </Button>
+          <Button variant="ghost" size="icon-xs" title="Next slide" onClick={store.next}>
+            <ChevronRightIcon className="size-3" />
+          </Button>
+          <Button size="xs" variant="ghost" onClick={store.stop}>
+            Stop slideshow
+          </Button>
+        </>
+      ) : (
+        <>
+          <span>{slides.length} selected</span>
+          <label className="flex items-center gap-1">
+            <input
+              type="number"
+              min={1}
+              value={seconds}
+              onChange={(e) => setSeconds(Number(e.target.value))}
+              className="w-12 rounded border border-border bg-background px-1"
+            />
+            sec
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
+            Loop
+          </label>
+          <Button size="xs" onClick={() => store.start(slides, seconds, loop)}>
+            Start slideshow
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function MediaPanel({ active }: { active: boolean }) {
   const items = useMediaStore((s) => s.items)
   const [filter, setFilter] = useState<MediaKind | "all">("all")
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const shown = items.filter((i) => filter === "all" || i.kind === filter)
 
   // Files can move or vanish while the app runs; re-check when the tab opens.
   useEffect(() => {
     if (active) void useMediaStore.getState().refreshAccess().catch(() => {})
   }, [active])
+
+  const toggle = (id: string, on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -206,9 +285,17 @@ export function MediaPanel({ active }: { active: boolean }) {
             No media yet. Add videos, audio or images from your computer.
           </p>
         ) : (
-          shown.map((item) => <MediaRow key={item.id} item={item} />)
+          shown.map((item) => (
+            <MediaRow
+              key={item.id}
+              item={item}
+              selected={selected.has(item.id)}
+              onSelect={(on) => toggle(item.id, on)}
+            />
+          ))
         )}
       </div>
+      <SlideshowBar slides={items.filter((i) => selected.has(i.id))} />
       <MediaTransport />
     </div>
   )
