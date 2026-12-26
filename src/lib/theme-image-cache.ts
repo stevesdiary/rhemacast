@@ -1,3 +1,5 @@
+import { loadThemeVideo, themeVideo } from "@/lib/theme-video"
+
 /**
  * One decoded image per URL for the whole window.
  *
@@ -137,9 +139,15 @@ export function themeImageUrls(theme: {
  * fetched, so the caller can redraw.
  */
 export function preloadThemeImages(
-  theme: Parameters<typeof themeImageUrls>[0],
+  theme: Parameters<typeof themeImageUrls>[0] & {
+    background?: { type?: string; video?: { path: string } | null }
+  },
   onReady?: () => void
 ): void {
+  const { type, video } = theme.background ?? {}
+  if (type === "video" && video && !themeVideo(video.path)) {
+    void loadThemeVideo(video.path).then((el) => el && onReady?.())
+  }
   const missing = themeImageUrls(theme).filter((url) => !cache.has(url))
   if (missing.length === 0) return
   void Promise.all(missing.map(loadThemeImage)).then(() => onReady?.())

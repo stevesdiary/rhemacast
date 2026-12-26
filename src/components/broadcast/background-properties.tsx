@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { pickThemeBackgroundImage } from "@/lib/theme-designer-files"
 import { Slider } from "@/components/ui/slider"
@@ -185,6 +186,43 @@ function GradientSection() {
           }
         />
       </div>
+    </div>
+  )
+}
+
+function VideoSection() {
+  const draftTheme = useBroadcastStore((s) => s.draftTheme)
+  const update = useBroadcastStore((s) => s.updateDraftNested)
+  if (!draftTheme) return null
+  const video = draftTheme.background.video
+
+  const choose = async () => {
+    const path = await open({
+      multiple: false,
+      filters: [{ name: "Video", extensions: ["mp4", "mov"] }],
+    })
+    if (!path) return
+    update("background.video", { path, name: path.split(/[/\\]/).pop() ?? path })
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-medium text-muted-foreground">
+          Background Video
+        </label>
+        <span className="text-[0.625rem] text-muted-foreground">MP4 or MOV</span>
+      </div>
+      <Button variant="outline" size="sm" className="w-full" onClick={() => void choose()}>
+        {video ? "Change Video" : "Choose Video"}
+      </Button>
+      <p className="truncate text-[0.625rem] text-muted-foreground" title={video?.path}>
+        {video?.name ?? "No video chosen"}
+      </p>
+      <p className="text-[0.625rem] text-muted-foreground">
+        Plays muted on a loop on the output and NDI. Panels here show one frame.
+        The file must stay where it is.
+      </p>
     </div>
   )
 }
@@ -424,6 +462,7 @@ export function BackgroundProperties() {
             <SelectItem value="solid">Solid Color</SelectItem>
             <SelectItem value="gradient">Gradient</SelectItem>
             <SelectItem value="image">Image</SelectItem>
+            <SelectItem value="video">Video loop</SelectItem>
             <SelectItem value="transparent">Transparent</SelectItem>
           </SelectContent>
         </Select>
@@ -433,6 +472,7 @@ export function BackgroundProperties() {
       {bgType === "solid" && <SolidSection />}
       {bgType === "gradient" && <GradientSection />}
       {bgType === "image" && <ImageSection />}
+      {bgType === "video" && <VideoSection />}
       {bgType === "transparent" && <TransparentSection />}
 
       {/* The container the reference + verse sit in — always available. */}

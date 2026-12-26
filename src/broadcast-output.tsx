@@ -10,6 +10,7 @@ import type { BroadcastTheme, VerseRenderData } from "@/types/broadcast"
 import type { MediaPayload } from "@/types/media"
 import { fitRect } from "@/lib/media-fit"
 import { createMediaPlayer } from "@/lib/media-player"
+import { drawVideoBackground, loadThemeVideo, themeVideo } from "@/lib/theme-video"
 import { createFrameThrottle } from "@/lib/frame-throttle"
 import type { MediaCommand } from "@/types/media"
 import type { NdiConfigEventPayload } from "@/types"
@@ -37,9 +38,12 @@ function BroadcastCanvas() {
   const lastPushRef = useRef(0)
   const pushingRef = useRef(false)
   const pushNdiBurstRef = useRef<(() => void) | null>(null)
+  const pushNdiFrameRef = useRef<(() => Promise<void>) | null>(null)
   // Only the current picture is kept: photos are large once decoded.
   const imageRef = useRef<HTMLImageElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const textLayerRef = useRef<HTMLCanvasElement | null>(null)
+  const textLayerDataRef = useRef<BroadcastPayload | null>(null)
   const playerRef = useRef<ReturnType<typeof createMediaPlayer> | null>(null)
 
   const logDebug = useCallback((message: string, meta?: unknown) => {
@@ -87,13 +91,41 @@ function BroadcastCanvas() {
       }
       return
     }
+    // A video background is repainted every frame: draw the text once onto a
+    // clear layer and lay it over each one, not laying the text out again.
+    const loop = theme.background.type === "video" ? theme.background.video : null
+    let target = ctx
+    if (loop) {
+      const layer = (textLayerRef.current ??= document.createElement("canvas"))
+      if (textLayerDataRef.current !== data) {
+        layer.width = width
+        layer.height = height
+      }
+      target = layer.getContext("2d") ?? ctx
+    }
     // Setting the size also clears it, which transparent themes rely on.
-    canvas.width = width
-    canvas.height = height
-    const result = renderVerse(ctx, theme, verse, {
-      scale: 1,
-      imageCache: themeImageCache(),
-    })
+    if (canvas.width !== width || canvas.height !== height || !loop) {
+      canvas.width = width
+      canvas.height = height
+    }
+    const paint = () =>
+      renderVerse(
+        target,
+        loop
+          ? { ...theme, background: { ...theme.background, type: "transparent" as const } }
+          : theme,
+        verse,
+        { scale: 1, imageCache: themeImageCache() }
+      )
+    let result: unknown = true
+    if (!loop || textLayerDataRef.current !== data) {
+      result = paint()
+      textLayerDataRef.current = loop && result ? data : null
+    }
+    if (loop && textLayerRef.current) {
+      drawVideoBackground(ctx, themeVideo(loop.path), { x: 0, y: 0, width, height })
+      ctx.drawImage(textLayerRef.current, 0, 0)
+    }
     if (!result) {
       ctx.fillStyle = "#000"
       ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -107,11 +139,41 @@ function BroadcastCanvas() {
     (theme: BroadcastTheme) => {
       preloadThemeImages(theme, () => {
         logDebug("Theme images loaded")
+        textLayerDataRef.current = null
         draw()
         pushNdiBurstRef.current?.()
       })
     },
     [draw, logDebug]
+  )
+
+  // Runs a theme's background video while it is what the output shows.
+  const loopRef = useRef<HTMLVideoElement | null>(null)
+  const runBackgroundVideo = useCallback(
+    (data: BroadcastPayload) => {
+      const path =
+        !data.media && data.theme.background.type === "video"
+          ? data.theme.background.video?.path
+          : undefined
+      void (path ? loadThemeVideo(path) : Promise.resolve(null)).then((video) => {
+        if (latestData.current !== data) return // newer content won
+        if (loopRef.current === video) return
+        loopRef.current?.pause()
+        loopRef.current = video
+        if (!video) return
+        const due = createFrameThrottle()
+        const tick = () => {
+          if (loopRef.current !== video) return
+          draw()
+          const { active, fps } = ndiConfigRef.current
+          if (active && due(performance.now(), fps)) void pushNdiFrameRef.current?.()
+          video.requestVideoFrameCallback(tick)
+        }
+        video.requestVideoFrameCallback(tick)
+        void video.play().catch(() => console.warn("[broadcast-output] loop blocked"))
+      })
+    },
+    [draw]
   )
 
   const loadImage = useCallback(
@@ -212,6 +274,10 @@ function BroadcastCanvas() {
   }, [pushNdiBurst])
 
   useEffect(() => {
+    pushNdiFrameRef.current = pushNdiFrame
+  }, [pushNdiFrame])
+
+  useEffect(() => {
     const due = createFrameThrottle()
     const player = createMediaPlayer({
       audible: OUTPUT_ID === "main",
@@ -272,6 +338,7 @@ function BroadcastCanvas() {
         if (media?.kind === "image") loadImage(media)
         else imageRef.current = null
         playerRef.current?.load(media ?? null)
+        runBackgroundVideo(latestData.current)
         logDebug("Received broadcast:verse-update", {
           hasVerse: Boolean(event.payload.verse),
           themeId: event.payload.theme.id,
@@ -317,6 +384,7 @@ function BroadcastCanvas() {
     // Redraw whenever a theme webfont finishes loading (the renderer requests
     // them on demand) so frames drawn against fallback metrics are replaced.
     const unsubscribeFonts = onThemeFontsLoaded(() => {
+      textLayerDataRef.current = null
       draw()
       pushNdiBurst()
     })
@@ -335,7 +403,7 @@ function BroadcastCanvas() {
       unlisten.then((fn) => fn())
       unlistenNdiConfig.then((fn) => fn())
     }
-  }, [draw, loadImage, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst])
+  }, [draw, loadImage, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst, runBackgroundVideo])
 
   // Slow keepalive: push one frame every 2s if idle (prevents NDI receivers from dropping the source)
   useEffect(() => {
