@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
-import { ChevronLeftIcon, ChevronRightIcon, FilmIcon, ListPlusIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, FilmIcon, ListPlusIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -76,7 +76,12 @@ function MediaRow({
   item,
   selected,
   onSelect,
+  above,
+  below,
 }: {
+  /** The files shown either side of this one, if any. */
+  above?: MediaItem
+  below?: MediaItem
   item: MediaItem
   selected: boolean
   onSelect: (selected: boolean) => void
@@ -145,6 +150,27 @@ function MediaRow({
           ))}
         </div>
       )}
+      <div className="flex shrink-0">
+        {([
+          ["Move up", ArrowUpIcon, above],
+          ["Move down", ArrowDownIcon, below],
+        ] as const).map(([title, Icon, other]) => (
+          <Button
+            key={title}
+            variant="ghost"
+            size="icon-xs"
+            title={title}
+            disabled={!other}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (other) useMediaStore.getState().swap(item.id, other.id)
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <Icon className="size-3" />
+          </Button>
+        ))}
+      </div>
       <Button
         variant="ghost"
         size="icon-xs"
@@ -285,10 +311,12 @@ export function MediaPanel({ active }: { active: boolean }) {
             No media yet. Add videos, audio or images from your computer.
           </p>
         ) : (
-          shown.map((item) => (
+          shown.map((item, index) => (
             <MediaRow
               key={item.id}
               item={item}
+              above={shown[index - 1]}
+              below={shown[index + 1]}
               selected={selected.has(item.id)}
               onSelect={(on) => toggle(item.id, on)}
             />

@@ -153,6 +153,7 @@ pub fn run() {
             commands::songs::preview_song_import,
             commands::songs::run_song_import,
         ])
+        .on_window_event(commands::broadcast::handle_output_window_event)
         .setup(|app| {
             use tauri::Manager;
 

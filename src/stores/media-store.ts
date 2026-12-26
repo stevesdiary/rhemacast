@@ -10,6 +10,8 @@ interface MediaState {
   missing: Set<string>
   addPaths: (paths: string[]) => Promise<void>
   remove: (id: string) => void
+  /** Trade places, to move a file up or down the list. */
+  swap: (id: string, otherId: string) => void
   setFit: (id: string, fit: FitMode) => void
   /** Re-grant the webview access to the listed files; refreshes `missing`. */
   refreshAccess: () => Promise<void>
@@ -43,6 +45,15 @@ export const useMediaStore = create<MediaState>((set, get) => ({
     }))
   },
   remove: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+  swap: (id, otherId) =>
+    set((s) => {
+      const a = s.items.findIndex((i) => i.id === id)
+      const b = s.items.findIndex((i) => i.id === otherId)
+      if (a === -1 || b === -1) return s
+      const items = [...s.items]
+      ;[items[a], items[b]] = [items[b], items[a]]
+      return { items }
+    }),
   setFit: (id, fit) =>
     set((s) => ({
       items: s.items.map((i) => (i.id === id ? { ...i, fit } : i)),
