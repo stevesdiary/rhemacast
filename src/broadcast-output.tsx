@@ -7,22 +7,12 @@ import { preloadThemeImages, themeImageCache } from "@/lib/theme-image-cache"
 import { normalizeTheme } from "@/lib/theme-migrations"
 import "./broadcast-fonts.css"
 import type { BroadcastTheme, VerseRenderData } from "@/types/broadcast"
-import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
-
-/** Convert Uint8Array/Uint8ClampedArray to base64 using Function.apply (avoids spread stack overflow) */
-function uint8ToBase64(bytes: Uint8Array | Uint8ClampedArray): string {
-  const CHUNK = 0x8000 // 32KB — safe for Function.apply
-  const parts: string[] = []
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    parts.push(
-      String.fromCharCode.apply(
-        null,
-        bytes.subarray(i, i + CHUNK) as unknown as number[]
-      )
-    )
-  }
-  return btoa(parts.join(""))
-}
+import type { MediaPayload } from "@/types/media"
+import { fitRect } from "@/lib/media-fit"
+import { createMediaPlayer } from "@/lib/media-player"
+import { createFrameThrottle } from "@/lib/frame-throttle"
+import type { MediaCommand } from "@/types/media"
+import type { NdiConfigEventPayload } from "@/types"
 
 /** Read output ID from URL query param (?output=main or ?output=alt). Defaults to "main". */
 const OUTPUT_ID =
@@ -31,6 +21,7 @@ const OUTPUT_ID =
 interface BroadcastPayload {
   theme: BroadcastTheme
   verse: VerseRenderData | null
+  media?: MediaPayload | null
 }
 
 function BroadcastCanvas() {
@@ -46,6 +37,10 @@ function BroadcastCanvas() {
   const lastPushRef = useRef(0)
   const pushingRef = useRef(false)
   const pushNdiBurstRef = useRef<(() => void) | null>(null)
+  // Only the current picture is kept: photos are large once decoded.
+  const imageRef = useRef<HTMLImageElement | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const playerRef = useRef<ReturnType<typeof createMediaPlayer> | null>(null)
 
   const logDebug = useCallback((message: string, meta?: unknown) => {
     if (!import.meta.env.DEV) return
@@ -70,9 +65,31 @@ function BroadcastCanvas() {
       return
     }
 
-    const { theme, verse } = data
-    canvas.width = theme.resolution.width
-    canvas.height = theme.resolution.height
+    const { theme, verse, media } = data
+    const { width, height } = theme.resolution
+    if (media) {
+      // Resizing reallocates the buffer: too costly to repeat per video frame.
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      ctx.fillStyle = "#000"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const img = imageRef.current
+      if (media.kind === "image" && img?.src === media.url && img.complete) {
+        const size = { width: img.naturalWidth, height: img.naturalHeight }
+        const rect = fitRect(size, canvas, media.fit)
+        ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height)
+      }
+      const video = videoRef.current
+      if (media.kind === "video" && video && video.readyState >= 2) {
+        const size = { width: video.videoWidth, height: video.videoHeight }
+        const rect = fitRect(size, canvas, media.fit)
+        ctx.drawImage(video, rect.x, rect.y, rect.width, rect.height)
+      }
+      return
+    }
+    // Setting the size also clears it, which transparent themes rely on.
+    canvas.width = width
+    canvas.height = height
     const result = renderVerse(ctx, theme, verse, {
       scale: 1,
       imageCache: themeImageCache(),
@@ -95,6 +112,40 @@ function BroadcastCanvas() {
       })
     },
     [draw, logDebug]
+  )
+
+  const loadImage = useCallback(
+    (media: MediaPayload) => {
+      if (imageRef.current?.src === media.url) return
+      const img = new Image()
+      // Without this the canvas is tainted and NDI cannot read it.
+      img.crossOrigin = "anonymous"
+      img.onload = () => {
+        if (imageRef.current !== img) return // a newer picture won
+        draw()
+        pushNdiBurstRef.current?.()
+      }
+      img.onerror = () => {
+        if (imageRef.current !== img) return
+        imageRef.current = null // so presenting it again retries
+        console.warn("[broadcast-output] image failed to load")
+        if (OUTPUT_ID !== "main") return
+        void getCurrentWebviewWindow()
+          .emitTo("main", "broadcast:media-status", {
+            id: media.id,
+            startToken: media.startToken,
+            playing: false,
+            ended: false,
+            time: 0,
+            duration: 0,
+            error: `"${media.name}" cannot be shown`,
+          })
+          .catch(() => {})
+      }
+      img.src = media.url
+      imageRef.current = img
+    },
+    [draw]
   )
 
   const pushNdiFrame = useCallback(async () => {
@@ -130,16 +181,14 @@ function BroadcastCanvas() {
       }
 
       const imageData = sourceCtx.getImageData(0, 0, sourceWidth, sourceHeight)
-      const rgbaBase64 = uint8ToBase64(imageData.data)
-
-      const request: NdiFrameRequest = {
-        outputId: OUTPUT_ID,
-        width: sourceWidth,
-        height: sourceHeight,
-        rgbaBase64,
-      }
-
-      await invoke("push_ndi_frame", { request })
+      // Raw bytes, not JSON: video needs tens of frames a second.
+      await invoke("push_ndi_frame", new Uint8Array(imageData.data.buffer), {
+        headers: {
+          "x-output-id": OUTPUT_ID,
+          "x-width": String(sourceWidth),
+          "x-height": String(sourceHeight),
+        },
+      })
       lastPushRef.current = Date.now()
     } catch (error) {
       console.warn("[broadcast-output] push_ndi_frame failed", error)
@@ -161,6 +210,40 @@ function BroadcastCanvas() {
   useEffect(() => {
     pushNdiBurstRef.current = pushNdiBurst
   }, [pushNdiBurst])
+
+  useEffect(() => {
+    const due = createFrameThrottle()
+    const player = createMediaPlayer({
+      audible: OUTPUT_ID === "main",
+      createElement: (kind) => {
+        const el = document.createElement(kind)
+        if (el instanceof HTMLVideoElement) el.playsInline = true
+        videoRef.current = el instanceof HTMLVideoElement ? el : null
+        return el
+      },
+      onFrame: () => {
+        draw()
+        const { active, fps } = ndiConfigRef.current
+        if (active && due(performance.now(), fps)) void pushNdiFrame()
+      },
+      onStatus: (status) => {
+        if (OUTPUT_ID !== "main") return
+        void getCurrentWebviewWindow()
+          .emitTo("main", "broadcast:media-status", status)
+          .catch(() => {})
+      },
+    })
+    playerRef.current = player
+    const unlisten = getCurrentWebviewWindow().listen<MediaCommand>(
+      "broadcast:media-control",
+      (event) => player.command(event.payload)
+    )
+    return () => {
+      player.dispose()
+      playerRef.current = null
+      void unlisten.then((fn) => fn())
+    }
+  }, [draw, pushNdiFrame])
 
   useEffect(() => {
     // Set initial canvas size
@@ -185,6 +268,10 @@ function BroadcastCanvas() {
           theme: normalizeTheme(event.payload.theme),
         }
         preloadThemeAssets(event.payload.theme)
+        const media = event.payload.media
+        if (media?.kind === "image") loadImage(media)
+        else imageRef.current = null
+        playerRef.current?.load(media ?? null)
         logDebug("Received broadcast:verse-update", {
           hasVerse: Boolean(event.payload.verse),
           themeId: event.payload.theme.id,
@@ -248,7 +335,7 @@ function BroadcastCanvas() {
       unlisten.then((fn) => fn())
       unlistenNdiConfig.then((fn) => fn())
     }
-  }, [draw, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst])
+  }, [draw, loadImage, logDebug, preloadThemeAssets, pushNdiFrame, pushNdiBurst])
 
   // Slow keepalive: push one frame every 2s if idle (prevents NDI receivers from dropping the source)
   useEffect(() => {

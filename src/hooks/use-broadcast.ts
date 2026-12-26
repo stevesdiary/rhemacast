@@ -38,6 +38,7 @@ export async function presentVerse(verse: Verse): Promise<void> {
   const ticket = presentSeq
   mark(`presentVerse start ${verse.book_name} ${verse.chapter}:${verse.verse}`)
 
+  const mediaBefore = useBroadcastStore.getState().liveMedia?.startToken
   let verseToPresent = verse
   try {
     const fullVerse = await invoke<Verse | null>("get_verse", {
@@ -56,6 +57,10 @@ export async function presentVerse(verse: Verse): Promise<void> {
 
   // A newer present started while we were refetching — let it win.
   if (ticket !== presentSeq) return
+
+  // Media put on air during the lookup is the newer choice.
+  const mediaNow = useBroadcastStore.getState().liveMedia?.startToken
+  if (mediaNow !== undefined && mediaNow !== mediaBefore) return
 
   // Never present a verse with no text (e.g. a citation that doesn't exist
   // in the active translation) — keep whatever is currently live instead.

@@ -1,12 +1,13 @@
 import { useState } from "react"
-import { BookOpenIcon, MusicIcon, LanguagesIcon } from "lucide-react"
+import { BookOpenIcon, MusicIcon, LanguagesIcon, ImagePlayIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { SearchPanel } from "./search-panel"
 import { SongsSearchPanel } from "./songs-search-panel"
 import { ConcordanceSearchPanel } from "./concordance-search-panel"
+import { MediaPanel } from "./media-panel"
 import { useSongsStore } from "@/stores/songs-store"
 
-export type BibleSongsTab = "bible" | "songs" | "lexicon"
+export type BibleSongsTab = "bible" | "songs" | "lexicon" | "media"
 
 export function BibleSongsPanel() {
   const [activeTab, setActiveTab] = useState<BibleSongsTab>("bible")
@@ -69,6 +70,21 @@ export function BibleSongsPanel() {
             <LanguagesIcon className={cn("size-3.5", activeTab === "lexicon" ? "text-amber-500" : "text-muted-foreground")} />
             <span>Lexicon</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("media")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors",
+              activeTab === "media"
+                ? "bg-background text-foreground shadow-xs border border-border/80"
+                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            )}
+            title="Play videos, audio and images from your computer"
+          >
+            <ImagePlayIcon className={cn("size-3.5", activeTab === "media" ? "text-sky-400" : "text-muted-foreground")} />
+            <span>Media</span>
+          </button>
         </div>
       </div>
 
@@ -81,6 +97,9 @@ export function BibleSongsPanel() {
       </div>
       <div className={cn("min-h-0 flex-1 flex-col", activeTab === "lexicon" ? "flex" : "hidden")}>
         <ConcordanceSearchPanel embedded />
+      </div>
+      <div className={cn("min-h-0 flex-1 flex-col", activeTab === "media" ? "flex" : "hidden")}>
+        <MediaPanel active={activeTab === "media"} />
       </div>
     </div>
   )

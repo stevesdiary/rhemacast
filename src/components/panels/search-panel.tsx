@@ -1,3 +1,4 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { invoke } from "@tauri-apps/api/core"
 // Using native overflow-y-auto instead of Radix ScrollArea for reliable scrolling in flex layouts
@@ -322,8 +323,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
 
   const handleVerseClick = useCallback((verse: Verse) => {
     bibleActions.selectVerse(verse)
-    const { isLive, autoLive } = useBroadcastStore.getState()
-    if (isLive && autoLive) {
+    const { isLive } = useBroadcastStore.getState()
+    if (isLive && canAutoPresent()) {
       void presentVerse(verse)
     }
     panelRef.current?.focus()
@@ -395,8 +396,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
 
       if (!isNavKey) return
 
-      const { isLive, autoLive } = useBroadcastStore.getState()
-      const shouldPresent = Boolean(isLive && autoLive)
+      const { isLive } = useBroadcastStore.getState()
+      const shouldPresent = Boolean(isLive && canAutoPresent())
 
       if (e.key === "ArrowDown") {
         e.preventDefault()
@@ -590,8 +591,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
         const result = reference
         if (!result) return // a phrase: its results are already listed
         if (result.matchedBook && result.chapter && result.verse) {
-          const { isLive, autoLive } = useBroadcastStore.getState()
-          const shouldPresent = Boolean(isLive && autoLive)
+          const { isLive } = useBroadcastStore.getState()
+          const shouldPresent = Boolean(isLive && canAutoPresent())
           useBibleStore.getState().setPendingNavigation({
             bookNumber: result.matchedBook.book_number,
             chapter: result.chapter,
@@ -616,8 +617,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
   )
 
   const handleQuickVerseClick = useCallback((verse: Verse) => {
-    const { isLive, autoLive } = useBroadcastStore.getState()
-    const shouldPresent = Boolean(isLive && autoLive)
+    const { isLive } = useBroadcastStore.getState()
+    const shouldPresent = Boolean(isLive && canAutoPresent())
     useBibleStore.getState().setPendingNavigation({
       bookNumber: verse.book_number,
       chapter: verse.chapter,
@@ -899,8 +900,8 @@ export function SearchPanel({ embedded = false }: { embedded?: boolean } = {}) {
                     text: result.verse_text,
                   }
                   bibleActions.selectVerse(verse)
-                  const { isLive, autoLive } = useBroadcastStore.getState()
-                  if (isLive && autoLive) {
+                  const { isLive } = useBroadcastStore.getState()
+                  if (isLive && canAutoPresent()) {
                     void presentVerse(verse)
                   }
                   panelRef.current?.focus()

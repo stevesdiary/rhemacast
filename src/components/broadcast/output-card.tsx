@@ -1,3 +1,4 @@
+import { MediaView } from "@/components/ui/media-view"
 import { useState } from "react"
 import {
   CopyIcon,
@@ -65,6 +66,8 @@ export function OutputCard({
   const themes = useBroadcastStore((s) => s.themes)
   const isLive = useBroadcastStore((s) => s.isLive)
   const liveVerse = useBroadcastStore((s) => s.liveVerse)
+  const liveMedia = useBroadcastStore((s) => s.liveMedia)
+  const mediaStatus = useBroadcastStore((s) => s.mediaStatus)
   const renameOutput = useBroadcastStore((s) => s.renameOutput)
 
   const [renaming, setRenaming] = useState(false)
@@ -87,7 +90,15 @@ export function OutputCard({
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-2.5 transition-colors hover:border-foreground/20">
       <div className="relative overflow-hidden rounded-md border border-foreground/10">
-        {theme ? (
+        {theme && isLive && onAir && liveMedia ? (
+          <div className="aspect-video w-full">
+            <MediaView
+              media={liveMedia}
+              follow={mediaStatus?.startToken === liveMedia.startToken ? mediaStatus : null}
+              aspect={theme.resolution.width / theme.resolution.height}
+            />
+          </div>
+        ) : theme ? (
           <CanvasVerse
             theme={theme}
             verse={isLive && onAir ? liveVerse : null}

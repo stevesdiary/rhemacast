@@ -6,13 +6,22 @@ export type {
 } from "./transcript"
 export type { Translation, Book, Verse, CrossReference } from "./bible"
 export type {
+  FitMode,
+  MediaCommand,
+  MediaItem,
+  MediaKind,
+  MediaPayload,
+  MediaStatus,
+} from "./media"
+export type {
   QueueItem,
   QueueItemType,
   VerseQueueItem,
   SongQueueItem,
   ConcordanceQueueItem,
+  MediaQueueItem,
 } from "./queue"
-export { isVerseQueueItem, isSongQueueItem, isConcordanceQueueItem } from "./queue"
+export { isVerseQueueItem, isSongQueueItem, isConcordanceQueueItem, isMediaQueueItem } from "./queue"
 export type { ConcordanceEntry, ConcordanceDetection } from "./concordance"
 export type { SongDetection, SongDetectionPayload } from "./song-detection"
 export type {
@@ -42,7 +51,6 @@ export type {
   NdiAlphaMode,
   NdiConfigEventPayload,
   NdiFrameRate,
-  NdiFrameRequest,
   NdiResolution,
   NdiSessionInfo,
   NdiStartRequest,

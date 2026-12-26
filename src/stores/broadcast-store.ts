@@ -5,6 +5,8 @@ import type {
   BroadcastOutput,
   BroadcastOutputStatus,
   BroadcastTheme,
+  MediaPayload,
+  MediaStatus,
   Verse,
   VerseRenderData,
 } from "@/types"
@@ -31,6 +33,14 @@ interface BroadcastState {
   isLive: boolean
   liveVerse: VerseRenderData | null
   previewVerse: VerseRenderData | null
+  // Media on the live output / in the preview. Mutually exclusive with the
+  // verse of the same slot: presenting one clears the other.
+  liveMedia: MediaPayload | null
+  previewMedia: MediaPayload | null
+  /** Playback position of liveMedia, as the Main output last reported it. */
+  mediaStatus: MediaStatus | null
+  /** Counts changes to what is on air, so slow requests can tell they're stale. */
+  liveRevision: number
   // The Verse the live output was presented from, kept so it can be
   // re-presented (e.g. after a translation change). Preview selection never
   // writes this — only an explicit present does.
@@ -58,6 +68,15 @@ interface BroadcastState {
   setLive: (live: boolean) => void
   setLiveVerse: (verse: VerseRenderData | null, source?: Verse | null) => void
   setPreviewVerse: (verse: VerseRenderData | null) => void
+  setLiveMedia: (
+    media: MediaPayload | null,
+    options?: { goLive: boolean }
+  ) => void
+  setPreviewMedia: (media: MediaPayload | null) => void
+  updateLiveMedia: (
+    patch: Partial<Pick<MediaPayload, "loop" | "volume" | "fit">>
+  ) => void
+  setMediaStatus: (status: MediaStatus) => void
   setAutoLive: (auto: boolean) => void
   syncBroadcastOutput: () => void
   syncBroadcastOutputFor: (outputId: string) => void
@@ -128,6 +147,14 @@ function setNestedValue(
   return result
 }
 
+/** The media to send: an output joining late picks up where playback is. */
+function mediaForOutput(state: BroadcastState): MediaPayload | null {
+  const { isLive, liveMedia, mediaStatus } = state
+  if (!isLive || !liveMedia) return null
+  if (mediaStatus?.startToken !== liveMedia.startToken) return liveMedia
+  return { ...liveMedia, startAt: mediaStatus.time, paused: !mediaStatus.playing }
+}
+
 function emitDraftToBroadcast(state: BroadcastState): void {
   if (!state.draftTheme) return
   const verse = state.isLive ? state.liveVerse : null
@@ -136,6 +163,7 @@ function emitDraftToBroadcast(state: BroadcastState): void {
     void emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
       theme: state.draftTheme,
       verse,
+      media: mediaForOutput(state),
     }).catch(() => {})
   }
 }
@@ -186,6 +214,10 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   isLive: false,
   liveVerse: null,
   previewVerse: null,
+  liveMedia: null,
+  previewMedia: null,
+  mediaStatus: null,
+  liveRevision: 0,
   liveSourceVerse: null,
   autoLive: true,
   isDesignerOpen: false,
@@ -289,6 +321,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     void emitTo(outputWindowLabel(outputId), "broadcast:verse-update", {
       theme,
       verse: s.isLive ? s.liveVerse : null,
+      media: mediaForOutput(s),
     }).catch(() => {})
   },
   syncBroadcastOutput: () => {
@@ -371,14 +404,52 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
       return { outputStatus: { ...s.outputStatus, [id]: status } }
     }),
   setLive: (isLive) => {
-    set({ isLive })
+    set((s) => ({
+      isLive,
+      liveRevision: s.liveRevision + 1,
+      // Going off air pauses; playback resumes only when the operator says so.
+      mediaStatus:
+        !isLive && s.mediaStatus
+          ? { ...s.mediaStatus, playing: false }
+          : s.mediaStatus,
+    }))
     get().syncBroadcastOutput()
   },
   setLiveVerse: (liveVerse, source = null) => {
-    set({ liveVerse, liveSourceVerse: source })
+    set((s) => ({
+      liveVerse,
+      liveSourceVerse: source,
+      liveMedia: null,
+      liveRevision: s.liveRevision + 1,
+    }))
     get().syncBroadcastOutput()
   },
-  setPreviewVerse: (previewVerse) => set({ previewVerse }),
+  setPreviewVerse: (previewVerse) => set({ previewVerse, previewMedia: null }),
+  setLiveMedia: (liveMedia, options) => {
+    // One update and one message: separate ones can reach an output out of order.
+    set((s) => ({
+      liveMedia,
+      mediaStatus: null,
+      liveVerse: null,
+      liveSourceVerse: null,
+      liveRevision: s.liveRevision + 1,
+      isLive: options?.goLive ? true : s.isLive,
+    }))
+    get().syncBroadcastOutput()
+  },
+  updateLiveMedia: (patch) => {
+    const { liveMedia } = get()
+    if (!liveMedia) return
+    set({ liveMedia: { ...liveMedia, ...patch } })
+    get().syncBroadcastOutput()
+  },
+  setMediaStatus: (status) => {
+    const { liveMedia, isLive } = get()
+    if (status.startToken !== liveMedia?.startToken) return
+    // A report already in flight must not undo the pause of going off air.
+    set({ mediaStatus: { ...status, playing: status.playing && isLive } })
+  },
+  setPreviewMedia: (previewMedia) => set({ previewMedia, previewVerse: null }),
   setAutoLive: (autoLive) => set({ autoLive }),
 
   // Designer
