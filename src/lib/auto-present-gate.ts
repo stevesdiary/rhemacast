@@ -12,15 +12,30 @@ export function autoPresentAllowed(state: {
   isLive: boolean
   liveMedia: { kind: MediaKind } | null
   slideshowActive: boolean
+  /** The video or audio on air has ended or cannot be played. */
+  mediaFinished: boolean
 }): boolean {
   if (!state.autoLive) return false
   if (!state.isLive) return true
   if (state.slideshowActive) return false
-  return !state.liveMedia || state.liveMedia.kind === "image"
+  if (!state.liveMedia || state.liveMedia.kind === "image") return true
+  return state.mediaFinished
 }
 
 export function canAutoPresent(): boolean {
-  const { autoLive, isLive, liveMedia } = useBroadcastStore.getState()
+  const { autoLive, isLive, liveMedia, mediaStatus } =
+    useBroadcastStore.getState()
+  const mediaFinished = Boolean(
+    mediaStatus &&
+      mediaStatus.startToken === liveMedia?.startToken &&
+      (mediaStatus.ended || mediaStatus.error)
+  )
   const slideshowActive = useSlideshowStore.getState().active
-  return autoPresentAllowed({ autoLive, isLive, liveMedia, slideshowActive })
+  return autoPresentAllowed({
+    autoLive,
+    isLive,
+    liveMedia,
+    slideshowActive,
+    mediaFinished,
+  })
 }

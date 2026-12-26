@@ -91,6 +91,21 @@ describe("media store", () => {
     expect(useMediaStore.getState().missing.has("/m/a.mp4")).toBe(true)
   })
 
+  it("keeps files added while a slow disk check is still running", async () => {
+    saved.set("items", [{ id: "1", path: "/m/a.mp4", name: "a.mp4", kind: "video", fit: "fit" }])
+    let answer: (v: string[]) => void = () => {}
+    invokeMock.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    const { useMediaStore, hydrateMediaLibrary } = await freshStore()
+    const hydrating = hydrateMediaLibrary()
+    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalled())
+
+    await useMediaStore.getState().addPaths(["/m/b.mp3"])
+    answer([])
+    await hydrating
+
+    expect(useMediaStore.getState().items.map((i) => i.path)).toEqual(["/m/a.mp4", "/m/b.mp3"])
+  })
+
   it("saves changes made after hydrating", async () => {
     vi.useFakeTimers()
     const { useMediaStore, hydrateMediaLibrary } = await freshStore()

@@ -67,6 +67,7 @@ export function OutputCard({
   const isLive = useBroadcastStore((s) => s.isLive)
   const liveVerse = useBroadcastStore((s) => s.liveVerse)
   const liveMedia = useBroadcastStore((s) => s.liveMedia)
+  const mediaStatus = useBroadcastStore((s) => s.mediaStatus)
   const renameOutput = useBroadcastStore((s) => s.renameOutput)
 
   const [renaming, setRenaming] = useState(false)
@@ -93,6 +94,7 @@ export function OutputCard({
           <div className="aspect-video w-full">
             <MediaView
               media={liveMedia}
+              follow={mediaStatus?.startToken === liveMedia.startToken ? mediaStatus : null}
               aspect={theme.resolution.width / theme.resolution.height}
             />
           </div>

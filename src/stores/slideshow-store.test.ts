@@ -99,6 +99,47 @@ describe("slideshow", () => {
     expect(broadcast.getState().liveMedia?.id).toBe(after)
   })
 
+  it("leaves the operator's preview alone", async () => {
+    const { show, broadcast } = await setup()
+    const lyric = { reference: "next song", segments: [] }
+    broadcast.getState().setPreviewVerse(lyric)
+
+    show.getState().start(slides, 1, true)
+    vi.advanceTimersByTime(2000)
+
+    expect(broadcast.getState().previewVerse).toBe(lyric)
+  })
+
+  it("skips a slide that fails to load and does not return to it", async () => {
+    const { show, broadcast } = await setup()
+    show.getState().start(slides, 8, true)
+    const fail = () => {
+      const { id, startToken } = broadcast.getState().liveMedia!
+      broadcast.getState().setMediaStatus({
+        id, startToken, playing: false, ended: false, time: 0, duration: 0, error: "broken",
+      })
+    }
+
+    fail()
+    expect(broadcast.getState().liveMedia?.id).toBe("b")
+    expect(show.getState().items.map((i) => i.id)).toEqual(["b", "c"])
+    fail()
+    fail()
+
+    expect(show.getState().active).toBe(false)
+  })
+
+  it("checks the disk again before starting", async () => {
+    const { show, broadcast, media } = await setup()
+    const { invoke } = await import("@tauri-apps/api/core")
+    media.setState({ items: slides })
+    vi.mocked(invoke).mockResolvedValueOnce(["/m/a"])
+
+    await show.getState().startChecked(slides, 8, false)
+
+    expect(broadcast.getState().liveMedia?.id).toBe("b")
+  })
+
   it("holds auto-present while it runs", async () => {
     const { show } = await setup()
     const { canAutoPresent } = await import("@/lib/auto-present-gate")

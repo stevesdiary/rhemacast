@@ -41,6 +41,8 @@ export interface MediaStatus {
   id: string
   startToken: number
   playing: boolean
+  /** Played to the end without looping. */
+  ended: boolean
   time: number
   duration: number
   error: string | null

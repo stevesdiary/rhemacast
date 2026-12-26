@@ -22,6 +22,9 @@ forwardConsoleToLog()
 // fail silently with "Transcription is already running". Reset the
 // backend to a clean state on boot, then hydrate persisted settings and
 // bible store so the UI reflects the user's choices immediately.
+// Not awaited: a media file on a slow drive must not hold up the window.
+void hydrateMediaLibrary()
+
 invoke("stop_transcription")
   .catch(() => {})
   .then(() =>
@@ -29,7 +32,6 @@ invoke("stop_transcription")
       hydrateSettings(),
       hydrateBibleStore(),
       hydrateBroadcastThemes(),
-      hydrateMediaLibrary(),
     ])
   )
   .then(() => initBiblePersistence())

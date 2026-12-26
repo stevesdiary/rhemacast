@@ -13,6 +13,7 @@ export function LiveOutputPanel() {
   const autoLive = useBroadcastStore((s) => s.autoLive)
   const liveVerse = useBroadcastStore((s) => s.liveVerse)
   const liveMedia = useBroadcastStore((s) => s.liveMedia)
+  const mediaStatus = useBroadcastStore((s) => s.mediaStatus)
   const themes = useBroadcastStore((s) => s.themes)
   const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
   const activeTranslationId = useBibleStore((s) => s.activeTranslationId)
@@ -109,6 +110,7 @@ export function LiveOutputPanel() {
         {isLive && liveMedia ? (
           <MediaView
             media={liveMedia}
+            follow={mediaStatus?.startToken === liveMedia.startToken ? mediaStatus : null}
             aspect={activeTheme.resolution.width / activeTheme.resolution.height}
           />
         ) : (

@@ -9,7 +9,7 @@ import { MEDIA_EXTENSIONS } from "@/lib/media-kind"
 import { reconcileOutputStatus } from "@/lib/broadcast-output-control"
 import { MediaTransport } from "./media-transport"
 import { MAIN_OUTPUT_ID } from "@/types"
-import { presentMedia, previewMedia } from "@/lib/present-media"
+import { goLiveWithMedia, previewMedia } from "@/lib/present-media"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useMediaStore } from "@/stores/media-store"
 import { useSlideshowStore } from "@/stores/slideshow-store"
@@ -47,20 +47,19 @@ async function mainOutputOnAir(): Promise<boolean> {
   return Boolean(status?.previewOpen || status?.ndiActive)
 }
 
-/** Present after re-checking the disk, so a file removed since adding can't go live. */
 async function goLive(item: MediaItem) {
-  await useMediaStore.getState().refreshAccess()
-  if (useMediaStore.getState().missing.has(item.path)) {
-    toast.error("File not found", { description: item.path })
-    return
+  try {
+    const result = await goLiveWithMedia(item, mainOutputOnAir)
+    if (result === "missing") {
+      toast.error("File not found", { description: item.path })
+    } else if (result === "no-output") {
+      toast.error("Open the Main output first", {
+        description: "Video and audio play through the Main output.",
+      })
+    }
+  } catch (error) {
+    toast.error("Could not go live", { description: String(error) })
   }
-  if (item.kind !== "image" && !(await mainOutputOnAir())) {
-    toast.error("Open the Main output first", {
-      description: "Video and audio play through the Main output.",
-    })
-    return
-  }
-  presentMedia(item)
 }
 
 function Thumbnail({ item, missing }: { item: MediaItem; missing: boolean }) {
@@ -226,7 +225,7 @@ function SlideshowBar({ slides }: { slides: MediaItem[] }) {
             <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
             Loop
           </label>
-          <Button size="xs" onClick={() => store.start(slides, seconds, loop)}>
+          <Button size="xs" onClick={() => void store.startChecked(slides, seconds, loop)}>
             Start slideshow
           </Button>
         </>

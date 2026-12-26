@@ -115,8 +115,8 @@ function BroadcastCanvas() {
   )
 
   const loadImage = useCallback(
-    (url: string) => {
-      if (imageRef.current?.src === url) return
+    (media: MediaPayload) => {
+      if (imageRef.current?.src === media.url) return
       const img = new Image()
       // Without this the canvas is tainted and NDI cannot read it.
       img.crossOrigin = "anonymous"
@@ -125,8 +125,24 @@ function BroadcastCanvas() {
         draw()
         pushNdiBurstRef.current?.()
       }
-      img.onerror = () => console.warn("[broadcast-output] image failed to load")
-      img.src = url
+      img.onerror = () => {
+        if (imageRef.current !== img) return
+        imageRef.current = null // so presenting it again retries
+        console.warn("[broadcast-output] image failed to load")
+        if (OUTPUT_ID !== "main") return
+        void getCurrentWebviewWindow()
+          .emitTo("main", "broadcast:media-status", {
+            id: media.id,
+            startToken: media.startToken,
+            playing: false,
+            ended: false,
+            time: 0,
+            duration: 0,
+            error: `"${media.name}" cannot be shown`,
+          })
+          .catch(() => {})
+      }
+      img.src = media.url
       imageRef.current = img
     },
     [draw]
@@ -253,7 +269,7 @@ function BroadcastCanvas() {
         }
         preloadThemeAssets(event.payload.theme)
         const media = event.payload.media
-        if (media?.kind === "image") loadImage(media.url)
+        if (media?.kind === "image") loadImage(media)
         else imageRef.current = null
         playerRef.current?.load(media ?? null)
         logDebug("Received broadcast:verse-update", {

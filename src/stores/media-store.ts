@@ -13,6 +13,8 @@ interface MediaState {
   setFit: (id: string, fit: FitMode) => void
   /** Re-grant the webview access to the listed files; refreshes `missing`. */
   refreshAccess: () => Promise<void>
+  /** Whether this one file is still there to load. */
+  checkPath: (path: string) => Promise<boolean>
 }
 
 const allowFiles = (paths: string[]) =>
@@ -49,6 +51,16 @@ export const useMediaStore = create<MediaState>((set, get) => ({
     const paths = get().items.map((i) => i.path)
     set({ missing: new Set(await allowFiles(paths)) })
   },
+  checkPath: async (path) => {
+    const found = (await allowFiles([path])).length === 0
+    set((s) => {
+      const missing = new Set(s.missing)
+      if (found) missing.delete(path)
+      else missing.add(path)
+      return { missing }
+    })
+    return found
+  },
 }))
 
 // ── Persistence via tauri-plugin-store ──
@@ -63,8 +75,11 @@ export function hydrateMediaLibrary(): Promise<void> {
         autoSave: false,
         defaults: {},
       })
-      const items = await store.get<MediaItem[]>("items")
-      if (Array.isArray(items)) useMediaStore.setState({ items })
+      const stored = await store.get<MediaItem[]>("items")
+      const saved = Array.isArray(stored) ? stored : []
+      // Access before listing, or thumbnails fail to load. A slow drive can
+      // make this take a while, so nothing waits on it.
+      const gone = await allowFiles(saved.map((i) => i.path)).catch(() => [])
 
       let timer: ReturnType<typeof setTimeout> | null = null
       useMediaStore.subscribe((state, prev) => {
@@ -78,7 +93,14 @@ export function hydrateMediaLibrary(): Promise<void> {
         }, SAVE_DEBOUNCE_MS)
       })
 
-      await useMediaStore.getState().refreshAccess()
+      // After subscribing, so files added in the meantime are saved too.
+      useMediaStore.setState((s) => ({
+        items: [
+          ...saved,
+          ...s.items.filter((i) => !saved.some((k) => k.path === i.path)),
+        ],
+        missing: new Set([...s.missing, ...gone]),
+      }))
     } catch {
       console.warn("[media] failed to load the media library")
     }

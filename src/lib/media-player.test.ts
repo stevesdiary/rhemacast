@@ -139,3 +139,15 @@ describe("media player", () => {
     expect(elements[0].currentTime).toBe(12)
   })
 })
+
+describe("end of playback", () => {
+  it("says when the file has played to the end", () => {
+    const { player, elements, statuses } = setup()
+    player.load(payload())
+    elements[0].ended = true
+
+    elements[0].fire("ended")
+
+    expect(statuses.at(-1)).toMatchObject({ ended: true, playing: false })
+  })
+})

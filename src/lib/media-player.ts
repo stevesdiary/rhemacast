@@ -32,6 +32,7 @@ export function createMediaPlayer(options: MediaPlayerOptions) {
         id: media.id,
         startToken: media.startToken,
         playing: !error && !el.paused && !el.ended,
+        ended: el.ended,
         time: el.currentTime,
         duration: Number.isFinite(el.duration) ? el.duration : 0,
         error,

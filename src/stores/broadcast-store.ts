@@ -39,6 +39,8 @@ interface BroadcastState {
   previewMedia: MediaPayload | null
   /** Playback position of liveMedia, as the Main output last reported it. */
   mediaStatus: MediaStatus | null
+  /** Counts changes to what is on air, so slow requests can tell they're stale. */
+  liveRevision: number
   // The Verse the live output was presented from, kept so it can be
   // re-presented (e.g. after a translation change). Preview selection never
   // writes this — only an explicit present does.
@@ -66,7 +68,10 @@ interface BroadcastState {
   setLive: (live: boolean) => void
   setLiveVerse: (verse: VerseRenderData | null, source?: Verse | null) => void
   setPreviewVerse: (verse: VerseRenderData | null) => void
-  setLiveMedia: (media: MediaPayload | null) => void
+  setLiveMedia: (
+    media: MediaPayload | null,
+    options?: { goLive: boolean }
+  ) => void
   setPreviewMedia: (media: MediaPayload | null) => void
   updateLiveMedia: (
     patch: Partial<Pick<MediaPayload, "loop" | "volume" | "fit">>
@@ -212,6 +217,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   liveMedia: null,
   previewMedia: null,
   mediaStatus: null,
+  liveRevision: 0,
   liveSourceVerse: null,
   autoLive: true,
   isDesignerOpen: false,
@@ -400,6 +406,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   setLive: (isLive) => {
     set((s) => ({
       isLive,
+      liveRevision: s.liveRevision + 1,
       // Going off air pauses; playback resumes only when the operator says so.
       mediaStatus:
         !isLive && s.mediaStatus
@@ -409,12 +416,25 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     get().syncBroadcastOutput()
   },
   setLiveVerse: (liveVerse, source = null) => {
-    set({ liveVerse, liveSourceVerse: source, liveMedia: null })
+    set((s) => ({
+      liveVerse,
+      liveSourceVerse: source,
+      liveMedia: null,
+      liveRevision: s.liveRevision + 1,
+    }))
     get().syncBroadcastOutput()
   },
   setPreviewVerse: (previewVerse) => set({ previewVerse, previewMedia: null }),
-  setLiveMedia: (liveMedia) => {
-    set({ liveMedia, mediaStatus: null, liveVerse: null, liveSourceVerse: null })
+  setLiveMedia: (liveMedia, options) => {
+    // One update and one message: separate ones can reach an output out of order.
+    set((s) => ({
+      liveMedia,
+      mediaStatus: null,
+      liveVerse: null,
+      liveSourceVerse: null,
+      liveRevision: s.liveRevision + 1,
+      isLive: options?.goLive ? true : s.isLive,
+    }))
     get().syncBroadcastOutput()
   },
   updateLiveMedia: (patch) => {
@@ -424,9 +444,10 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     get().syncBroadcastOutput()
   },
   setMediaStatus: (status) => {
-    if (status.startToken === get().liveMedia?.startToken) {
-      set({ mediaStatus: status })
-    }
+    const { liveMedia, isLive } = get()
+    if (status.startToken !== liveMedia?.startToken) return
+    // A report already in flight must not undo the pause of going off air.
+    set({ mediaStatus: { ...status, playing: status.playing && isLive } })
   },
   setPreviewMedia: (previewMedia) => set({ previewMedia, previewVerse: null }),
   setAutoLive: (autoLive) => set({ autoLive }),

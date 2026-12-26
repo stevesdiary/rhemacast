@@ -11,9 +11,17 @@ interface SlideshowState {
   seconds: number
   loop: boolean
   start: (items: MediaItem[], seconds: number, loop: boolean) => void
+  /** `start`, after checking the files are still on disk. */
+  startChecked: (
+    items: MediaItem[],
+    seconds: number,
+    loop: boolean
+  ) => Promise<void>
   next: () => void
   prev: () => void
   stop: () => void
+  /** Drop the slide on screen, which could not be loaded. */
+  skipFailed: () => void
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -27,7 +35,8 @@ export const useSlideshowStore = create<SlideshowState>((set, get) => {
   const show = (index: number) => {
     const { items, seconds, loop } = get()
     set({ index })
-    presentMedia(items[index])
+    // The preview is left for the operator to line up what comes next.
+    presentMedia(items[index], { preview: false })
     clearTimer()
     if (!loop && index === items.length - 1) return set({ active: false })
     timer = setTimeout(() => get().next(), seconds * 1000)
@@ -54,6 +63,20 @@ export const useSlideshowStore = create<SlideshowState>((set, get) => {
       set({ active: true, items, seconds: Math.max(1, seconds || 8), loop })
       show(0)
     },
+    startChecked: async (all, seconds, loop) => {
+      const revision = useBroadcastStore.getState().liveRevision
+      await useMediaStore.getState().refreshAccess().catch(() => {})
+      if (revision !== useBroadcastStore.getState().liveRevision) return
+      get().start(all, seconds, loop)
+    },
+    skipFailed: () => {
+      const { active, index, items, loop } = get()
+      if (!active) return
+      const rest = items.filter((_, i) => i !== index)
+      if (rest.length === 0 || (!loop && index >= rest.length)) return get().stop()
+      set({ items: rest })
+      show(index % rest.length)
+    },
     next: () => step(1),
     prev: () => step(-1),
     stop: () => {
@@ -70,5 +93,8 @@ useBroadcastStore.subscribe((state, prev) => {
   const offAir = prev.isLive && !state.isLive
   const replaced =
     state.liveMedia !== prev.liveMedia && state.liveMedia?.id !== items[index]?.id
-  if (offAir || replaced) stop()
+  if (offAir || replaced) return stop()
+  if (state.mediaStatus !== prev.mediaStatus && state.mediaStatus?.error) {
+    useSlideshowStore.getState().skipFailed()
+  }
 })
