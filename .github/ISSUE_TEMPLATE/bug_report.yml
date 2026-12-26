@@ -82,7 +82,7 @@ body:
     attributes:
       label: Logs
       description: |
-        Attach the file from Settings → Diagnostics (see above), or paste relevant output here. If you can't reach Settings, the log file lives in `~/Library/Logs/com.openbezal.rhema/` on macOS and `%LOCALAPPDATA%\com.openbezal.rhema\logs\` on Windows.
+        Attach the file from Settings → Diagnostics (see above), or paste relevant output here. If you can't reach Settings, the log file lives in `~/Library/Logs/com.rhemacast.rhema/` on macOS and `%LOCALAPPDATA%\com.rhemacast.rhema\logs\` on Windows.
       render: shell
   - type: textarea
     id: screenshots
@@ -95,7 +95,7 @@ body:
       label: Validations
       description: Before submitting the issue, please make sure you do the following
       options:
-        - label: Check that there isn't [already an issue](https://github.com/openbezal/rhema/issues) that reports the same bug to avoid creating a duplicate.
+        - label: Check that there isn't [already an issue](https://github.com/stevesdiary/rhema/issues) that reports the same bug to avoid creating a duplicate.
           required: true
-        - label: This is a concrete bug, not a question. For questions, use [GitHub Discussions](https://github.com/openbezal/rhema/discussions).
+        - label: This is a concrete bug, not a question. For questions, use [GitHub Discussions](https://github.com/stevesdiary/rhema/discussions).
           required: true

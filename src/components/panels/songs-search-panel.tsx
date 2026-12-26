@@ -1,3 +1,4 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
 import { useState, useCallback, useRef, useEffect } from "react"
 import {
   MusicIcon,
@@ -96,8 +97,8 @@ function SongSectionRow({
   )
 
   const handleClick = () => {
-    const { isLive, autoLive } = useBroadcastStore.getState()
-    if (isLive && autoLive) {
+    const { isLive } = useBroadcastStore.getState()
+    if (isLive && canAutoPresent()) {
       presentSongSlide(fullSong.song.title, label, section.lyrics)
     } else {
       previewSongSlide(fullSong.song.title, label, section.lyrics)

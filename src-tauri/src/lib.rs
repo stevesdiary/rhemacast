@@ -135,6 +135,7 @@ pub fn run() {
             commands::broadcast::get_ndi_status,
             commands::broadcast::push_ndi_frame,
             commands::fonts::list_system_fonts,
+            commands::media::allow_media_files,
             commands::remote::start_osc,
             commands::remote::stop_osc,
             commands::remote::get_osc_status,
@@ -152,6 +153,7 @@ pub fn run() {
             commands::songs::preview_song_import,
             commands::songs::run_song_import,
         ])
+        .on_window_event(commands::broadcast::handle_output_window_event)
         .setup(|app| {
             use tauri::Manager;
 

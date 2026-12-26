@@ -1,3 +1,4 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { LevelMeter } from "@/components/ui/level-meter"
@@ -9,7 +10,6 @@ import {
   useDetectionStore,
   useQueueStore,
   useBibleStore,
-  useBroadcastStore,
   useTranscriptStore,
 } from "@/stores"
 import { useTauriEvent } from "@/hooks/use-tauri-event"
@@ -129,7 +129,7 @@ export function TranscriptPanel() {
       // Detections always update the preview. They only reach the live
       // display when auto-live is on — otherwise the operator presents
       // manually (issue #105).
-      if (useBroadcastStore.getState().autoLive) {
+      if (canAutoPresent()) {
         void presentVerse(detectedVerse)
       } else {
         bibleActions.selectVerse(detectedVerse)
@@ -230,7 +230,7 @@ export function TranscriptPanel() {
       }
       // Same auto-live gate as detections: preview always follows, the live
       // display only when the operator allows it (issue #105).
-      if (useBroadcastStore.getState().autoLive) {
+      if (canAutoPresent()) {
         void presentVerse(advanceVerse)
       } else {
         bibleActions.selectVerse(advanceVerse)

@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx"
 import { hydrateSettings } from "@/stores/settings-store"
 import { hydrateBibleStore, initBiblePersistence } from "@/stores/bible-store"
 import { hydrateBroadcastThemes } from "@/stores/broadcast-store"
+import { hydrateMediaLibrary } from "@/stores/media-store"
 
 // Frontend warnings, errors and uncaught rejections only exist in devtools
 // otherwise, so the logs a user sends us would say nothing about them.
@@ -21,6 +22,9 @@ forwardConsoleToLog()
 // fail silently with "Transcription is already running". Reset the
 // backend to a clean state on boot, then hydrate persisted settings and
 // bible store so the UI reflects the user's choices immediately.
+// Not awaited: a media file on a slow drive must not hold up the window.
+void hydrateMediaLibrary()
+
 invoke("stop_transcription")
   .catch(() => {})
   .then(() =>

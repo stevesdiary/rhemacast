@@ -1,8 +1,9 @@
 import type { Verse } from "./bible"
+import type { MediaItem } from "./media"
 import type { SongSection, SongWithSections } from "./songs"
 import type { ConcordanceEntry } from "./concordance"
 
-export type QueueItemType = "verse" | "song" | "concordance"
+export type QueueItemType = "verse" | "song" | "concordance" | "media"
 
 export interface VerseQueueItem {
   id: string
@@ -35,7 +36,25 @@ export interface ConcordanceQueueItem {
   source: "manual" | "ai"
 }
 
-export type QueueItem = VerseQueueItem | SongQueueItem | ConcordanceQueueItem
+export interface MediaQueueItem {
+  id: string
+  type: "media"
+  media: MediaItem
+  reference: string // the file name
+  added_at: number
+  source: "manual"
+}
+
+export type QueueItem =
+  | VerseQueueItem
+  | SongQueueItem
+  | ConcordanceQueueItem
+  | MediaQueueItem
+
+/** Type guard to check if item is a video, audio or image file */
+export function isMediaQueueItem(item: QueueItem): item is MediaQueueItem {
+  return item.type === "media"
+}
 
 /** Type guard to check if item is a verse */
 export function isVerseQueueItem(item: QueueItem): item is VerseQueueItem {

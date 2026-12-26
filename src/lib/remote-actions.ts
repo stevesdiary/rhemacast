@@ -1,3 +1,5 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
+import { goLive, preview } from "@/lib/go-live-media"
 import {
   presentVerse,
   presentSongSlide,
@@ -16,6 +18,7 @@ import {
   isVerseQueueItem,
   isSongQueueItem,
   isConcordanceQueueItem,
+  isMediaQueueItem,
 } from "@/types"
 
 /**
@@ -44,8 +47,8 @@ export async function dispatchQueueItem(
   const item = useQueueStore.getState().items[index]
   if (!item) return
 
-  const { isLive, autoLive } = useBroadcastStore.getState()
-  const shouldPresentLive = Boolean(options?.forceLive || (isLive && autoLive))
+  const { isLive } = useBroadcastStore.getState()
+  const shouldPresentLive = Boolean(options?.forceLive || (isLive && canAutoPresent()))
 
   if (isVerseQueueItem(item)) {
     // Navigate the Bible panel to the verse
@@ -94,6 +97,8 @@ export async function dispatchQueueItem(
         )
       }
     }
+  } else if (isMediaQueueItem(item)) {
+    await (shouldPresentLive ? goLive(item.media) : preview(item.media))
   } else if (isConcordanceQueueItem(item)) {
     if (shouldPresentLive) {
       presentConcordance(item.entry)
