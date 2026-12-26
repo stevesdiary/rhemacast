@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx"
 import { hydrateSettings } from "@/stores/settings-store"
 import { hydrateBibleStore, initBiblePersistence } from "@/stores/bible-store"
 import { hydrateBroadcastThemes } from "@/stores/broadcast-store"
+import { hydrateMediaLibrary } from "@/stores/media-store"
 
 // Frontend warnings, errors and uncaught rejections only exist in devtools
 // otherwise, so the logs a user sends us would say nothing about them.
@@ -28,6 +29,7 @@ invoke("stop_transcription")
       hydrateSettings(),
       hydrateBibleStore(),
       hydrateBroadcastThemes(),
+      hydrateMediaLibrary(),
     ])
   )
   .then(() => initBiblePersistence())
