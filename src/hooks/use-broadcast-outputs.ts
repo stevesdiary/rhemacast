@@ -1,6 +1,7 @@
 import { toast } from "sonner"
 import type { MediaStatus } from "@/types"
 import { useEffect } from "react"
+import { MAIN_OUTPUT_ID } from "@/types"
 import { listen } from "@tauri-apps/api/event"
 import { useBroadcastStore } from "@/stores"
 
@@ -24,6 +25,17 @@ export function useBroadcastOutputs(): void {
       if (key && key !== reportedError) {
         reportedError = key
         toast.error("Playback failed", { description: error })
+      }
+    })
+
+    // Closed from its title bar, or switched off: video and audio have nowhere
+    // to play, so they go off air and carry on in the preview.
+    const unlistenClosed = listen<string>("broadcast:output-closed", (event) => {
+      const store = useBroadcastStore.getState()
+      store.setOutputStatus(event.payload, { previewOpen: false, ndiActive: false })
+      const { isLive, liveMedia } = store
+      if (event.payload === MAIN_OUTPUT_ID && isLive && liveMedia && liveMedia.kind !== "image") {
+        store.setLive(false)
       }
     })
 
@@ -58,6 +70,7 @@ export function useBroadcastOutputs(): void {
       for (const id of timeouts) clearTimeout(id)
       void unlistenPromise.then((unlisten) => unlisten())
       void unlistenStatus.then((unlisten) => unlisten())
+      void unlistenClosed.then((unlisten) => unlisten())
     }
   }, [])
 }

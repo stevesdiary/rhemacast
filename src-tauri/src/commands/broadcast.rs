@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::http::HeaderMap;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::State;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use rhema_broadcast::ndi::{NdiRuntime, NdiSessionInfo, NdiStartRequest};
 
 /// Map `output_id` to its Tauri window label (`broadcast-{id}`).
@@ -133,7 +133,7 @@ pub async fn open_broadcast_window(
         window
     } else {
         log::info!("open_broadcast_window: creating window '{label}'");
-        let builder = WebviewWindowBuilder::new(
+        WebviewWindowBuilder::new(
             &app,
             &label,
             WebviewUrl::App(window_url(&output_id).into()),
@@ -145,12 +145,8 @@ pub async fn open_broadcast_window(
         .skip_taskbar(false)
         .focused(false)
         .decorations(false)
-        .minimizable(false);
-        // macOS native full screen removes the Dock altogether; it gets the
-        // "simple" kind after `show`, below.
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.fullscreen(true);
-        builder.build()
+        .minimizable(false)
+        .build()
         .map_err(|e| {
             log::error!("open_broadcast_window: window build failed: {e}");
             e.to_string()
@@ -182,42 +178,73 @@ pub async fn open_broadcast_window(
         log::error!("open_broadcast_window: show failed: {e}");
         e.to_string()
     })?;
-    // Full screen is applied once the window is visible on its target screen.
-    // A screen the audience sees must never show the Dock or taskbar.
+    // Applied once the window is visible on its target screen. On the
+    // operator's own screen the output must not trap them: an ordinary window
+    // with close, minimise and resize. Any other screen is the audience's and
+    // shows nothing but the picture, with no Dock or taskbar.
     let on_operator_screen = app
         .get_webview_window("main")
         .and_then(|main| main.current_monitor().ok().flatten())
         .is_some_and(|m| m.position() == pos);
-    // On the operator's own screen the Dock and menu bar come back on hover.
-    #[cfg(target_os = "macos")]
-    {
-        let result = if on_operator_screen {
-            window.set_simple_fullscreen(true)
-        } else {
-            window.set_fullscreen(true)
-        };
-        if let Err(e) = result {
-            log::error!("open_broadcast_window: full screen failed: {e}");
-        }
-    }
-    // The builder went full screen before the window was moved, so Windows can
-    // leave the taskbar over it. Apply it again where the window now is, and
-    // stay on top of the taskbar on a screen the operator is not working on.
-    #[cfg(not(target_os = "macos"))]
-    {
-        let result = window
+    let arranged = if on_operator_screen {
+        window
             .set_fullscreen(false)
-            .and_then(|()| window.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x: pos.x, y: pos.y })))
+            .and_then(|()| window.set_always_on_top(false))
+            .and_then(|()| window.set_decorations(true))
+            .and_then(|()| window.set_resizable(true))
+            .and_then(|()| window.set_minimizable(true))
+            .and_then(|()| window.set_closable(true))
+            .and_then(|()| {
+                window.set_size(tauri::PhysicalSize {
+                    width: size.width * 3 / 5,
+                    height: size.height * 3 / 5,
+                })
+            })
+            .and_then(|()| {
+                window.set_position(tauri::PhysicalPosition {
+                    x: pos.x + size.width.cast_signed() / 5,
+                    y: pos.y + size.height.cast_signed() / 5,
+                })
+            })
+    } else {
+        // Full screen is set here, after the move, so Windows applies it to
+        // this screen; on top keeps its taskbar underneath.
+        window
+            .set_decorations(false)
             .and_then(|()| window.set_fullscreen(true))
-            .and_then(|()| window.set_always_on_top(!on_operator_screen));
-        if let Err(e) = result {
-            log::error!("open_broadcast_window: full screen failed: {e}");
-        }
+            .and_then(|()| window.set_always_on_top(cfg!(not(target_os = "macos"))))
+    };
+    if let Err(e) = arranged {
+        log::error!("open_broadcast_window: arranging the window failed: {e}");
     }
     let _ = window.set_focus();
     log::info!("open_broadcast_window: '{label}' shown at ({},{}) {}x{}", pos.x, pos.y, size.width, size.height);
 
     Ok(())
+}
+
+/// The operator can close an output window from its title bar. Keep NDI's
+/// render window alive, and tell the main window when an output has gone.
+pub fn handle_output_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let Some(output_id) = window.label().strip_prefix("broadcast-") else {
+        return;
+    };
+    match event {
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            let ndi_active = window
+                .state::<Mutex<NdiRuntime>>()
+                .lock()
+                .is_ok_and(|runtime| runtime.is_active(output_id));
+            if ndi_active {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        }
+        tauri::WindowEvent::Destroyed => {
+            let _ = window.emit_to("main", "broadcast:output-closed", output_id);
+        }
+        _ => {}
+    }
 }
 
 /// Async on purpose — `Window::hide`/`close` also round-trip through the
@@ -230,9 +257,6 @@ pub async fn close_broadcast_window(
 ) -> Result<(), String> {
     let label = window_label(&output_id)?;
     if let Some(window) = app.get_webview_window(&label) {
-        // Gives the Dock and menu bar back their usual behaviour.
-        #[cfg(target_os = "macos")]
-        let _ = window.set_simple_fullscreen(false);
         let ndi_active = runtime
             .lock()
             .map_err(|e| e.to_string())?
