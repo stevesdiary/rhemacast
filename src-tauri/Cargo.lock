@@ -3818,7 +3818,7 @@ dependencies = [
 
 [[package]]
 name = "rhema"
-version = "0.3.4"
+version = "0.3.6"
 dependencies = [
  "crossbeam-channel",
  "dotenvy",
