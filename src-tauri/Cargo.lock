@@ -3820,7 +3820,6 @@ dependencies = [
 name = "rhema"
 version = "0.3.4"
 dependencies = [
- "base64 0.22.1",
  "crossbeam-channel",
  "dotenvy",
  "fontdb",

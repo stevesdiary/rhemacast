@@ -10,23 +10,9 @@ import type { BroadcastTheme, VerseRenderData } from "@/types/broadcast"
 import type { MediaPayload } from "@/types/media"
 import { fitRect } from "@/lib/media-fit"
 import { createMediaPlayer } from "@/lib/media-player"
+import { createFrameThrottle } from "@/lib/frame-throttle"
 import type { MediaCommand } from "@/types/media"
-import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
-
-/** Convert Uint8Array/Uint8ClampedArray to base64 using Function.apply (avoids spread stack overflow) */
-function uint8ToBase64(bytes: Uint8Array | Uint8ClampedArray): string {
-  const CHUNK = 0x8000 // 32KB — safe for Function.apply
-  const parts: string[] = []
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    parts.push(
-      String.fromCharCode.apply(
-        null,
-        bytes.subarray(i, i + CHUNK) as unknown as number[]
-      )
-    )
-  }
-  return btoa(parts.join(""))
-}
+import type { NdiConfigEventPayload } from "@/types"
 
 /** Read output ID from URL query param (?output=main or ?output=alt). Defaults to "main". */
 const OUTPUT_ID =
@@ -179,16 +165,14 @@ function BroadcastCanvas() {
       }
 
       const imageData = sourceCtx.getImageData(0, 0, sourceWidth, sourceHeight)
-      const rgbaBase64 = uint8ToBase64(imageData.data)
-
-      const request: NdiFrameRequest = {
-        outputId: OUTPUT_ID,
-        width: sourceWidth,
-        height: sourceHeight,
-        rgbaBase64,
-      }
-
-      await invoke("push_ndi_frame", { request })
+      // Raw bytes, not JSON: video needs tens of frames a second.
+      await invoke("push_ndi_frame", new Uint8Array(imageData.data.buffer), {
+        headers: {
+          "x-output-id": OUTPUT_ID,
+          "x-width": String(sourceWidth),
+          "x-height": String(sourceHeight),
+        },
+      })
       lastPushRef.current = Date.now()
     } catch (error) {
       console.warn("[broadcast-output] push_ndi_frame failed", error)
@@ -212,6 +196,7 @@ function BroadcastCanvas() {
   }, [pushNdiBurst])
 
   useEffect(() => {
+    const due = createFrameThrottle()
     const player = createMediaPlayer({
       audible: OUTPUT_ID === "main",
       createElement: (kind) => {
@@ -220,7 +205,11 @@ function BroadcastCanvas() {
         videoRef.current = el instanceof HTMLVideoElement ? el : null
         return el
       },
-      onFrame: () => draw(),
+      onFrame: () => {
+        draw()
+        const { active, fps } = ndiConfigRef.current
+        if (active && due(performance.now(), fps)) void pushNdiFrame()
+      },
       onStatus: (status) => {
         if (OUTPUT_ID !== "main") return
         void getCurrentWebviewWindow()
@@ -238,7 +227,7 @@ function BroadcastCanvas() {
       playerRef.current = null
       void unlisten.then((fn) => fn())
     }
-  }, [draw])
+  }, [draw, pushNdiFrame])
 
   useEffect(() => {
     // Set initial canvas size

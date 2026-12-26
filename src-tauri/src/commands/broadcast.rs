@@ -2,8 +2,9 @@
 
 use std::sync::Mutex;
 
-use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use tauri::http::HeaderMap;
+use tauri::ipc::{InvokeBody, Request};
 use tauri::State;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use rhema_broadcast::ndi::{NdiRuntime, NdiSessionInfo, NdiStartRequest};
@@ -34,15 +35,6 @@ pub struct MonitorInfo {
     pub name: String,
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NdiFrameRequest {
-    pub output_id: String,
-    pub width: u32,
-    pub height: u32,
-    pub rgba_base64: String,
 }
 
 #[tauri::command]
@@ -271,23 +263,68 @@ pub fn get_ndi_status(
     }
 }
 
+/// Which output a raw RGBA frame is for, and its size. Sent as headers so the
+/// body can be the pixels themselves.
+fn parse_frame_headers(headers: &HeaderMap) -> Result<(String, u32, u32), String> {
+    let text = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("missing header {name}"))
+    };
+    let number = |name: &str| {
+        text(name)?
+            .parse::<u32>()
+            .map_err(|_| format!("header {name} is not a number"))
+    };
+    let output_id = text("x-output-id")?;
+    window_label(output_id)?;
+    Ok((output_id.to_string(), number("x-width")?, number("x-height")?))
+}
+
+/// Async so the conversion and send stay off the main thread.
 #[tauri::command]
-pub fn push_ndi_frame(
+pub async fn push_ndi_frame(
+    request: Request<'_>,
     runtime: State<'_, Mutex<NdiRuntime>>,
-    request: NdiFrameRequest,
 ) -> Result<(), String> {
-    let rgba_data = base64::engine::general_purpose::STANDARD
-        .decode(&request.rgba_base64)
-        .map_err(|e| format!("base64 decode error: {e}"))?;
+    let (output_id, width, height) = parse_frame_headers(request.headers())?;
+    let InvokeBody::Raw(rgba) = request.body() else {
+        return Err("expected a raw frame body".to_string());
+    };
     let mut runtime = runtime.lock().map_err(|e| e.to_string())?;
     runtime
-        .send_frame_rgba(&request.output_id, request.width, request.height, &rgba_data)
+        .send_frame_rgba(&output_id, width, height, rgba)
         .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::window_label;
+    use super::{parse_frame_headers, window_label};
+    use tauri::http::{HeaderMap, HeaderValue};
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.parse().unwrap(), HeaderValue::from_str(v).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn frame_headers_parse() {
+        let ok = headers(&[("x-output-id", "main"), ("x-width", "1280"), ("x-height", "720")]);
+        assert_eq!(parse_frame_headers(&ok).unwrap(), ("main".to_string(), 1280, 720));
+    }
+
+    #[test]
+    fn frame_headers_reject_bad_input() {
+        let missing = headers(&[("x-output-id", "main"), ("x-width", "1280")]);
+        assert!(parse_frame_headers(&missing).is_err());
+        let not_a_number = headers(&[("x-output-id", "main"), ("x-width", "wide"), ("x-height", "720")]);
+        assert!(parse_frame_headers(&not_a_number).is_err());
+        let bad_id = headers(&[("x-output-id", "a/b"), ("x-width", "1"), ("x-height", "1")]);
+        assert!(parse_frame_headers(&bad_id).is_err());
+    }
 
     #[test]
     fn window_label_formats_valid_ids() {
