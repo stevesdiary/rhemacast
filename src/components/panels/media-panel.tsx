@@ -6,6 +6,9 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { MEDIA_EXTENSIONS } from "@/lib/media-kind"
+import { reconcileOutputStatus } from "@/lib/broadcast-output-control"
+import { MediaTransport } from "./media-transport"
+import { MAIN_OUTPUT_ID } from "@/types"
 import { presentMedia, previewMedia } from "@/lib/present-media"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useMediaStore } from "@/stores/media-store"
@@ -34,11 +37,26 @@ async function addFiles() {
   }
 }
 
+/** Asks the OS: the stored status goes stale when the outputs dialog is closed. */
+async function mainOutputOnAir(): Promise<boolean> {
+  const main = useBroadcastStore.getState().outputs.find((o) => o.id === MAIN_OUTPUT_ID)
+  if (!main) return false
+  await reconcileOutputStatus(main)
+  const status = useBroadcastStore.getState().outputStatus[MAIN_OUTPUT_ID]
+  return Boolean(status?.previewOpen || status?.ndiActive)
+}
+
 /** Present after re-checking the disk, so a file removed since adding can't go live. */
 async function goLive(item: MediaItem) {
   await useMediaStore.getState().refreshAccess()
   if (useMediaStore.getState().missing.has(item.path)) {
     toast.error("File not found", { description: item.path })
+    return
+  }
+  if (item.kind !== "image" && !(await mainOutputOnAir())) {
+    toast.error("Open the Main output first", {
+      description: "Video and audio play through the Main output.",
+    })
     return
   }
   presentMedia(item)
@@ -74,8 +92,8 @@ function MediaRow({ item }: { item: MediaItem }) {
     useMediaStore.getState().setFit(item.id, fit)
     const updated = { ...item, fit }
     const { previewMedia: previewed, liveMedia } = useBroadcastStore.getState()
-    // Re-show the item so the change is visible straight away.
-    if (liveMedia?.id === item.id) presentMedia(updated)
+    // Change it in place: presenting again would restart a video.
+    if (liveMedia?.id === item.id) useBroadcastStore.getState().updateLiveMedia({ fit })
     else if (previewed?.id === item.id) previewMedia(updated)
   }
 
@@ -191,6 +209,7 @@ export function MediaPanel({ active }: { active: boolean }) {
           shown.map((item) => <MediaRow key={item.id} item={item} />)
         )}
       </div>
+      <MediaTransport />
     </div>
   )
 }

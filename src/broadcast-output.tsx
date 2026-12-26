@@ -9,6 +9,8 @@ import "./broadcast-fonts.css"
 import type { BroadcastTheme, VerseRenderData } from "@/types/broadcast"
 import type { MediaPayload } from "@/types/media"
 import { fitRect } from "@/lib/media-fit"
+import { createMediaPlayer } from "@/lib/media-player"
+import type { MediaCommand } from "@/types/media"
 import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
 
 /** Convert Uint8Array/Uint8ClampedArray to base64 using Function.apply (avoids spread stack overflow) */
@@ -51,6 +53,8 @@ function BroadcastCanvas() {
   const pushNdiBurstRef = useRef<(() => void) | null>(null)
   // Only the current picture is kept: photos are large once decoded.
   const imageRef = useRef<HTMLImageElement | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const playerRef = useRef<ReturnType<typeof createMediaPlayer> | null>(null)
 
   const logDebug = useCallback((message: string, meta?: unknown) => {
     if (!import.meta.env.DEV) return
@@ -76,9 +80,11 @@ function BroadcastCanvas() {
     }
 
     const { theme, verse, media } = data
-    canvas.width = theme.resolution.width
-    canvas.height = theme.resolution.height
+    const { width, height } = theme.resolution
     if (media) {
+      // Resizing reallocates the buffer: too costly to repeat per video frame.
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
       ctx.fillStyle = "#000"
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       const img = imageRef.current
@@ -87,8 +93,17 @@ function BroadcastCanvas() {
         const rect = fitRect(size, canvas, media.fit)
         ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height)
       }
+      const video = videoRef.current
+      if (media.kind === "video" && video && video.readyState >= 2) {
+        const size = { width: video.videoWidth, height: video.videoHeight }
+        const rect = fitRect(size, canvas, media.fit)
+        ctx.drawImage(video, rect.x, rect.y, rect.width, rect.height)
+      }
       return
     }
+    // Setting the size also clears it, which transparent themes rely on.
+    canvas.width = width
+    canvas.height = height
     const result = renderVerse(ctx, theme, verse, {
       scale: 1,
       imageCache: themeImageCache(),
@@ -197,6 +212,35 @@ function BroadcastCanvas() {
   }, [pushNdiBurst])
 
   useEffect(() => {
+    const player = createMediaPlayer({
+      audible: OUTPUT_ID === "main",
+      createElement: (kind) => {
+        const el = document.createElement(kind)
+        if (el instanceof HTMLVideoElement) el.playsInline = true
+        videoRef.current = el instanceof HTMLVideoElement ? el : null
+        return el
+      },
+      onFrame: () => draw(),
+      onStatus: (status) => {
+        if (OUTPUT_ID !== "main") return
+        void getCurrentWebviewWindow()
+          .emitTo("main", "broadcast:media-status", status)
+          .catch(() => {})
+      },
+    })
+    playerRef.current = player
+    const unlisten = getCurrentWebviewWindow().listen<MediaCommand>(
+      "broadcast:media-control",
+      (event) => player.command(event.payload)
+    )
+    return () => {
+      player.dispose()
+      playerRef.current = null
+      void unlisten.then((fn) => fn())
+    }
+  }, [draw])
+
+  useEffect(() => {
     // Set initial canvas size
     const canvas = canvasRef.current
     if (canvas) {
@@ -222,6 +266,7 @@ function BroadcastCanvas() {
         const media = event.payload.media
         if (media?.kind === "image") loadImage(media.url)
         else imageRef.current = null
+        playerRef.current?.load(media ?? null)
         logDebug("Received broadcast:verse-update", {
           hasVerse: Boolean(event.payload.verse),
           themeId: event.payload.theme.id,

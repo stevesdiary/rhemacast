@@ -1,3 +1,4 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
 import { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import {
   MusicIcon,
@@ -80,8 +81,8 @@ export function SongWorkAreaPanel() {
           ? { current: slide.lineIndex, total: slide.totalLines }
           : undefined
 
-      const { isLive: liveOn, autoLive: autoOn } = useBroadcastStore.getState()
-      if (liveOn && autoOn) {
+      const { isLive: liveOn } = useBroadcastStore.getState()
+      if (liveOn && canAutoPresent()) {
         presentSongSlide(slide.songTitle, slide.sectionLabel, slide.text, lineInfo)
       } else {
         previewSongSlide(slide.songTitle, slide.sectionLabel, slide.text, lineInfo)
@@ -199,11 +200,13 @@ export function SongWorkAreaPanel() {
 
       // If this slide is currently live on screen (or auto+live is active), update broadcast immediately!
       const currentLiveText = liveVerse?.segments?.[0]?.text
-      const { isLive: liveOn, autoLive: autoOn } = useBroadcastStore.getState()
+      const { isLive: liveOn, liveMedia } = useBroadcastStore.getState()
+      // Saving a lyric edit must not push the slide over media on air.
       const isCurrentlyLive =
-        currentLiveText === slide.text ||
-        slides[activeSlideIndex]?.id === slide.id ||
-        (liveOn && autoOn && activeSlideIndex === slide.slideIndex)
+        !liveMedia &&
+        (currentLiveText === slide.text ||
+          slides[activeSlideIndex]?.id === slide.id ||
+          (liveOn && canAutoPresent() && activeSlideIndex === slide.slideIndex))
 
       const lineInfo =
         displayMode === "line" && slide.lineIndex && slide.totalLines

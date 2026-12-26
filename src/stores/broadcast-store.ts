@@ -6,6 +6,7 @@ import type {
   BroadcastOutputStatus,
   BroadcastTheme,
   MediaPayload,
+  MediaStatus,
   Verse,
   VerseRenderData,
 } from "@/types"
@@ -36,6 +37,8 @@ interface BroadcastState {
   // verse of the same slot: presenting one clears the other.
   liveMedia: MediaPayload | null
   previewMedia: MediaPayload | null
+  /** Playback position of liveMedia, as the Main output last reported it. */
+  mediaStatus: MediaStatus | null
   // The Verse the live output was presented from, kept so it can be
   // re-presented (e.g. after a translation change). Preview selection never
   // writes this — only an explicit present does.
@@ -65,6 +68,10 @@ interface BroadcastState {
   setPreviewVerse: (verse: VerseRenderData | null) => void
   setLiveMedia: (media: MediaPayload | null) => void
   setPreviewMedia: (media: MediaPayload | null) => void
+  updateLiveMedia: (
+    patch: Partial<Pick<MediaPayload, "loop" | "volume" | "fit">>
+  ) => void
+  setMediaStatus: (status: MediaStatus) => void
   setAutoLive: (auto: boolean) => void
   syncBroadcastOutput: () => void
   syncBroadcastOutputFor: (outputId: string) => void
@@ -135,6 +142,14 @@ function setNestedValue(
   return result
 }
 
+/** The media to send: an output joining late picks up where playback is. */
+function mediaForOutput(state: BroadcastState): MediaPayload | null {
+  const { isLive, liveMedia, mediaStatus } = state
+  if (!isLive || !liveMedia) return null
+  if (mediaStatus?.startToken !== liveMedia.startToken) return liveMedia
+  return { ...liveMedia, startAt: mediaStatus.time, paused: !mediaStatus.playing }
+}
+
 function emitDraftToBroadcast(state: BroadcastState): void {
   if (!state.draftTheme) return
   const verse = state.isLive ? state.liveVerse : null
@@ -143,7 +158,7 @@ function emitDraftToBroadcast(state: BroadcastState): void {
     void emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
       theme: state.draftTheme,
       verse,
-      media: state.isLive ? state.liveMedia : null,
+      media: mediaForOutput(state),
     }).catch(() => {})
   }
 }
@@ -196,6 +211,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   previewVerse: null,
   liveMedia: null,
   previewMedia: null,
+  mediaStatus: null,
   liveSourceVerse: null,
   autoLive: true,
   isDesignerOpen: false,
@@ -299,7 +315,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     void emitTo(outputWindowLabel(outputId), "broadcast:verse-update", {
       theme,
       verse: s.isLive ? s.liveVerse : null,
-      media: s.isLive ? s.liveMedia : null,
+      media: mediaForOutput(s),
     }).catch(() => {})
   },
   syncBroadcastOutput: () => {
@@ -382,7 +398,14 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
       return { outputStatus: { ...s.outputStatus, [id]: status } }
     }),
   setLive: (isLive) => {
-    set({ isLive })
+    set((s) => ({
+      isLive,
+      // Going off air pauses; playback resumes only when the operator says so.
+      mediaStatus:
+        !isLive && s.mediaStatus
+          ? { ...s.mediaStatus, playing: false }
+          : s.mediaStatus,
+    }))
     get().syncBroadcastOutput()
   },
   setLiveVerse: (liveVerse, source = null) => {
@@ -391,8 +414,19 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   },
   setPreviewVerse: (previewVerse) => set({ previewVerse, previewMedia: null }),
   setLiveMedia: (liveMedia) => {
-    set({ liveMedia, liveVerse: null, liveSourceVerse: null })
+    set({ liveMedia, mediaStatus: null, liveVerse: null, liveSourceVerse: null })
     get().syncBroadcastOutput()
+  },
+  updateLiveMedia: (patch) => {
+    const { liveMedia } = get()
+    if (!liveMedia) return
+    set({ liveMedia: { ...liveMedia, ...patch } })
+    get().syncBroadcastOutput()
+  },
+  setMediaStatus: (status) => {
+    if (status.startToken === get().liveMedia?.startToken) {
+      set({ mediaStatus: status })
+    }
   },
   setPreviewMedia: (previewMedia) => set({ previewMedia, previewVerse: null }),
   setAutoLive: (autoLive) => set({ autoLive }),

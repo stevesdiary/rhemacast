@@ -13,6 +13,8 @@ function toPayload(item: MediaItem): MediaPayload {
     kind: item.kind,
     fit: item.fit,
     loop: false,
+    volume: useBroadcastStore.getState().liveMedia?.volume ?? 1,
+    paused: false,
     startAt: 0,
     startToken: token,
   }

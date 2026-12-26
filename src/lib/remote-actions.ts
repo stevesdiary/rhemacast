@@ -1,3 +1,4 @@
+import { canAutoPresent } from "@/lib/auto-present-gate"
 import {
   presentVerse,
   presentSongSlide,
@@ -44,8 +45,8 @@ export async function dispatchQueueItem(
   const item = useQueueStore.getState().items[index]
   if (!item) return
 
-  const { isLive, autoLive } = useBroadcastStore.getState()
-  const shouldPresentLive = Boolean(options?.forceLive || (isLive && autoLive))
+  const { isLive } = useBroadcastStore.getState()
+  const shouldPresentLive = Boolean(options?.forceLive || (isLive && canAutoPresent()))
 
   if (isVerseQueueItem(item)) {
     // Navigate the Bible panel to the verse

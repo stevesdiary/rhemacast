@@ -1,3 +1,5 @@
+import { toast } from "sonner"
+import type { MediaStatus } from "@/types"
 import { useEffect } from "react"
 import { listen } from "@tauri-apps/api/event"
 import { useBroadcastStore } from "@/stores"
@@ -13,6 +15,18 @@ interface OutputReadyPayload {
  */
 export function useBroadcastOutputs(): void {
   useEffect(() => {
+    let reportedError: string | null = null
+    const unlistenStatus = listen<MediaStatus>("broadcast:media-status", (event) => {
+      const { error, startToken } = event.payload
+      useBroadcastStore.getState().setMediaStatus(event.payload)
+      // The element repeats itself; say it once per presentation.
+      const key = error ? `${startToken}:${error}` : null
+      if (key && key !== reportedError) {
+        reportedError = key
+        toast.error("Playback failed", { description: error })
+      }
+    })
+
     const timeouts: Array<ReturnType<typeof setTimeout>> = []
 
     const unlistenPromise = listen<OutputReadyPayload>(
@@ -43,6 +57,7 @@ export function useBroadcastOutputs(): void {
     return () => {
       for (const id of timeouts) clearTimeout(id)
       void unlistenPromise.then((unlisten) => unlisten())
+      void unlistenStatus.then((unlisten) => unlisten())
     }
   }, [])
 }

@@ -87,3 +87,50 @@ describe("broadcast store media", () => {
     expect(store.getState().previewMedia).toBeNull()
   })
 })
+
+const video = { id: "2", path: "/m/v.mp4", name: "v.mp4", kind: "video", fit: "fit" } as const
+
+describe("broadcast store playback position", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    emitToMock.mockReset()
+    emitToMock.mockResolvedValue(undefined)
+  })
+
+  const status = (startToken: number, over = {}) => ({
+    id: "2", startToken, playing: true, time: 42, duration: 100, error: null, ...over,
+  })
+
+  it("sends a late output to the current position", async () => {
+    const { store, presentMedia } = await setup()
+    presentMedia(video)
+    store.getState().setMediaStatus(status(store.getState().liveMedia!.startToken))
+
+    store.getState().syncBroadcastOutputFor("main")
+
+    expect(lastPayload().media).toMatchObject({ startAt: 42, paused: false })
+  })
+
+  it("ignores the position of an earlier presentation", async () => {
+    const { store, presentMedia } = await setup()
+    presentMedia(video)
+    const old = store.getState().liveMedia!.startToken
+    presentMedia(video)
+
+    store.getState().setMediaStatus(status(old))
+    store.getState().syncBroadcastOutputFor("main")
+
+    expect(lastPayload().media).toMatchObject({ startAt: 0, paused: false })
+  })
+
+  it("comes back paused after Go live is switched off and on", async () => {
+    const { store, presentMedia } = await setup()
+    presentMedia(video)
+    store.getState().setMediaStatus(status(store.getState().liveMedia!.startToken))
+
+    store.getState().setLive(false)
+    store.getState().setLive(true)
+
+    expect(lastPayload().media).toMatchObject({ startAt: 42, paused: true })
+  })
+})
