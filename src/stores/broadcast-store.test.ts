@@ -25,6 +25,38 @@ describe("broadcast store sync", () => {
     vi.resetModules()
   })
 
+  it("sends the first and the latest draft of a fast edit, not every step", async () => {
+    vi.useFakeTimers()
+    try {
+      const { useBroadcastStore } = await import("./broadcast-store")
+      const store = useBroadcastStore.getState()
+      store.setOutputStatus("main", { previewOpen: true, ndiActive: false })
+      store.startEditing(store.activeThemeId)
+      emitToMock.mockClear()
+
+      for (let i = 1; i <= 50; i++)
+        store.updateDraftNested("background.color", `#0000${i + 10}`)
+      expect(emitToMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(emitToMock).toHaveBeenCalledTimes(2)
+      expect(emitToMock.mock.lastCall?.[2].theme.background.color).toBe(
+        "#000060"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not send drafts to an output that is off", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    const store = useBroadcastStore.getState()
+    store.startEditing(store.activeThemeId)
+    emitToMock.mockClear()
+    store.updateDraftNested("background.color", "#000011")
+    expect(emitToMock).not.toHaveBeenCalled()
+  })
+
   it("syncBroadcastOutput emits current theme and verse to the main output window when live", async () => {
     const { useBroadcastStore } = await import("./broadcast-store")
     const theme = useBroadcastStore.getState().themes[0]
@@ -154,6 +186,8 @@ describe("broadcast store sync", () => {
       ndi: ndiDefaults,
     })
 
+    for (const id of ["main", "out-b"])
+      state.setOutputStatus(id, { previewOpen: false, ndiActive: true })
     useBroadcastStore.getState().startEditing(themeB.id)
     emitToMock.mockClear()
     useBroadcastStore.getState().updateDraft({ name: "tweaked" })
