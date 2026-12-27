@@ -25,6 +25,8 @@ const WS_HEIGHT = 1080
 /** How close, in pixels on screen, a dragged box has to be to snap. */
 const SNAP_PX = 6
 const GUIDE_COLOR = "#22d3ee"
+/** Distance between grid lines, in percent of the frame. */
+const GRID_STEP = 10
 
 export function DesignCanvas() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -44,6 +46,8 @@ export function DesignCanvas() {
   const editingThemeId = useBroadcastStore((s) => s.editingThemeId)
   const selectedElement = useBroadcastStore((s) => s.selectedElement)
   const [zoomLevel, setZoomLevel] = useState(0)
+  const [showGrid, setShowGrid] = useState(true)
+  const showGridRef = useRef(showGrid)
 
   const resyncLatestTheme = useCallback(() => {
     const latestTheme = latestThemeRef.current
@@ -254,8 +258,12 @@ export function DesignCanvas() {
     })
 
     canvas.on("after:render", ({ ctx }) => {
+      // Fabric also fires this for its selection layer, drawn on top.
+      if (ctx !== canvas.getContext()) return
       const ws = objectsRef.current.workspace
-      if (ws) drawAlignmentGuides(ctx, canvas, ws)
+      if (!ws) return
+      if (showGridRef.current) drawGrid(ctx, canvas, ws)
+      drawAlignmentGuides(ctx, canvas, ws)
     })
 
     const endDrag = () => {
@@ -340,6 +348,11 @@ export function DesignCanvas() {
     fabricRef.current?.requestRenderAll()
   }, [selectedElement])
 
+  useEffect(() => {
+    showGridRef.current = showGrid
+    fabricRef.current?.requestRenderAll()
+  }, [showGrid])
+
   const zoomIn = useCallback(() => {
     const canvas = fabricRef.current
     if (!canvas) return
@@ -381,10 +394,16 @@ export function DesignCanvas() {
         >
           <MousePointer2Icon className="size-3.5" />
         </Button>
-        <div className="flex items-center gap-1.5 text-[0.625rem] text-muted-foreground">
+        <Button
+          variant={showGrid ? "secondary" : "ghost"}
+          size="xs"
+          aria-pressed={showGrid}
+          title={showGrid ? "Hide grid lines" : "Show grid lines"}
+          onClick={() => setShowGrid((shown) => !shown)}
+        >
           <Grid3X3Icon className="size-3" />
-          <span>Grid</span>
-        </div>
+          Grid
+        </Button>
         <div className="flex-1" />
         <Button
           variant="ghost"
@@ -583,6 +602,44 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
+/** Where a percentage of the frame falls on the canvas element. */
+function frameToCanvas(canvas: fabric.Canvas, workspace: fabric.Rect) {
+  const [zoomX, , , zoomY, panX, panY] = canvas.viewportTransform
+  const origin = workspace.getPointByOrigin("left", "top")
+  return {
+    toX: (percent: number) =>
+      (origin.x + (percent / 100) * WS_WIDTH) * zoomX + panX,
+    toY: (percent: number) =>
+      (origin.y + (percent / 100) * WS_HEIGHT) * zoomY + panY,
+  }
+}
+
+/** Editor-only grid over the frame, with stronger centre lines. */
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  canvas: fabric.Canvas,
+  workspace: fabric.Rect
+): void {
+  const { toX, toY } = frameToCanvas(canvas, workspace)
+  ctx.save()
+  for (let at = GRID_STEP; at < 100; at += GRID_STEP) {
+    ctx.beginPath()
+    ctx.moveTo(toX(at), toY(0))
+    ctx.lineTo(toX(at), toY(100))
+    ctx.moveTo(toX(0), toY(at))
+    ctx.lineTo(toX(100), toY(at))
+    // Dark under light, so the lines show on any background.
+    const alpha = at === 50 ? 0.7 : 0.35
+    ctx.strokeStyle = `rgba(0,0,0,${alpha})`
+    ctx.lineWidth = 2.5
+    ctx.stroke()
+    ctx.strokeStyle = `rgba(255,255,255,${alpha})`
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
 /** Lines across the frame wherever the selected text box is aligned to it. */
 function drawAlignmentGuides(
   ctx: CanvasRenderingContext2D,
@@ -596,12 +653,7 @@ function drawAlignmentGuides(
   if (!box) return
 
   const { vertical, horizontal } = alignmentGuides(box)
-  const [zoomX, , , zoomY, panX, panY] = canvas.viewportTransform
-  const origin = workspace.getPointByOrigin("left", "top")
-  const toX = (percent: number) =>
-    (origin.x + (percent / 100) * WS_WIDTH) * zoomX + panX
-  const toY = (percent: number) =>
-    (origin.y + (percent / 100) * WS_HEIGHT) * zoomY + panY
+  const { toX, toY } = frameToCanvas(canvas, workspace)
 
   ctx.save()
   ctx.strokeStyle = GUIDE_COLOR
