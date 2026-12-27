@@ -87,6 +87,29 @@ pub async fn ensure_broadcast_window(
     Ok(())
 }
 
+/// A point on a screen with the given scale, in the units that put a window
+/// there. macOS lays screens out in logical points, but a window converts
+/// physical values by the scale of the screen it is on now, not the one it is
+/// going to: from a Retina laptop to a TV, that halves them.
+fn screen_position(x: i32, y: i32, scale: f64) -> tauri::Position {
+    let position = tauri::PhysicalPosition { x, y };
+    if cfg!(target_os = "macos") {
+        position.to_logical::<f64>(scale).into()
+    } else {
+        position.into()
+    }
+}
+
+/// A size on a screen with the given scale — see [`screen_position`].
+fn screen_size(width: u32, height: u32, scale: f64) -> tauri::Size {
+    let size = tauri::PhysicalSize { width, height };
+    if cfg!(target_os = "macos") {
+        size.to_logical::<f64>(scale).into()
+    } else {
+        size.into()
+    }
+}
+
 /// Async on purpose — see [`ensure_broadcast_window`]: sync window creation
 /// deadlocks on Windows.
 #[tauri::command]
@@ -116,13 +139,14 @@ pub async fn open_broadcast_window(
 
     let pos = monitor.position();
     let size = monitor.size();
+    let scale = monitor.scale_factor();
     log::info!(
         "open_broadcast_window: target monitor pos=({},{}) size={}x{} scale={}",
         pos.x,
         pos.y,
         size.width,
         size.height,
-        monitor.scale_factor()
+        scale
     );
 
     // Reuse the window if it already exists (e.g. hidden for NDI), otherwise
@@ -162,19 +186,13 @@ pub async fn open_broadcast_window(
         let _ = window.set_fullscreen(false);
     }
     window
-        .set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-            x: pos.x,
-            y: pos.y,
-        }))
+        .set_position(screen_position(pos.x, pos.y, scale))
         .map_err(|e| {
             log::error!("open_broadcast_window: set_position failed: {e}");
             e.to_string()
         })?;
     window
-        .set_size(tauri::Size::Physical(tauri::PhysicalSize {
-            width: size.width,
-            height: size.height,
-        }))
+        .set_size(screen_size(size.width, size.height, scale))
         .map_err(|e| {
             log::error!("open_broadcast_window: set_size failed: {e}");
             e.to_string()
@@ -203,16 +221,18 @@ pub async fn open_broadcast_window(
             .and_then(|()| window.set_minimizable(true))
             .and_then(|()| window.set_closable(true))
             .and_then(|()| {
-                window.set_size(tauri::PhysicalSize {
-                    width: size.width * 3 / 5,
-                    height: size.height * 3 / 5,
-                })
+                window.set_size(screen_size(
+                    size.width * 3 / 5,
+                    size.height * 3 / 5,
+                    scale,
+                ))
             })
             .and_then(|()| {
-                window.set_position(tauri::PhysicalPosition {
-                    x: pos.x + size.width.cast_signed() / 5,
-                    y: pos.y + size.height.cast_signed() / 5,
-                })
+                window.set_position(screen_position(
+                    pos.x + size.width.cast_signed() / 5,
+                    pos.y + size.height.cast_signed() / 5,
+                    scale,
+                ))
             })
     } else {
         // Full screen is set here, after the move, so Windows applies it to
