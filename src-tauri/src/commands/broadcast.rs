@@ -153,6 +153,11 @@ pub async fn open_broadcast_window(
         })?
     };
 
+    // Windows ignores a request for full screen from a window that already has
+    // it, so one moving between screens has to leave it first.
+    if cfg!(not(target_os = "macos")) && window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+    }
     window
         .set_position(tauri::Position::Physical(tauri::PhysicalPosition {
             x: pos.x,

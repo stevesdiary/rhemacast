@@ -3,7 +3,10 @@ import type { MediaStatus } from "@/types"
 import { useEffect } from "react"
 import { MAIN_OUTPUT_ID } from "@/types"
 import { listen } from "@tauri-apps/api/event"
+import { followScreens } from "@/lib/broadcast-output-control"
 import { useBroadcastStore } from "@/stores"
+
+const SCREEN_CHECK_MS = 2000
 
 interface OutputReadyPayload {
   outputId?: string
@@ -66,7 +69,10 @@ export function useBroadcastOutputs(): void {
       }
     )
 
+    const screenCheck = setInterval(() => void followScreens(), SCREEN_CHECK_MS)
+
     return () => {
+      clearInterval(screenCheck)
       for (const id of timeouts) clearTimeout(id)
       void unlistenPromise.then((unlisten) => unlisten())
       void unlistenStatus.then((unlisten) => unlisten())

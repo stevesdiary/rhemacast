@@ -2,7 +2,19 @@ import { toast } from "sonner"
 import { info as logInfo, error as logError } from "@tauri-apps/plugin-log"
 import { invoke } from "@tauri-apps/api/core"
 import { emitTo } from "@tauri-apps/api/event"
-import { getAllWindows } from "@tauri-apps/api/window"
+import {
+  availableMonitors,
+  currentMonitor,
+  getAllWindows,
+  primaryMonitor,
+  type Monitor,
+} from "@tauri-apps/api/window"
+import {
+  placeOutput,
+  readableScreenName,
+  screenSignature,
+  type PlacedScreen,
+} from "@/lib/output-screens"
 import { useBroadcastStore } from "@/stores"
 import type {
   BroadcastOutput,
@@ -112,6 +124,136 @@ export async function reconcileOutputStatus(
   store.setOutputStatus(output.id, { previewOpen, ndiActive })
 }
 
+/** The connected screens, and which one the operator's window is on. */
+export async function listScreens(): Promise<{
+  screens: Monitor[]
+  operatorIndex: number
+}> {
+  const screens = await availableMonitors()
+  const own = (await currentMonitor()) ?? (await primaryMonitor())
+  const operatorIndex = screens.findIndex(
+    (s) => s.position.x === own?.position.x && s.position.y === own.position.y
+  )
+  return { screens, operatorIndex: Math.max(operatorIndex, 0) }
+}
+
+/** Where each display output that is on air was put. */
+const placedScreens = new Map<string, PlacedScreen>()
+
+function displaysOnAir(): Map<string, PlacedScreen> {
+  const { outputStatus } = useBroadcastStore.getState()
+  return new Map(
+    [...placedScreens].filter(([id]) => outputStatus[id]?.previewOpen)
+  )
+}
+
+/** The screen an output is on, or would open on. */
+export function screenForOutput(
+  output: BroadcastOutput,
+  screens: Monitor[],
+  operatorIndex: number
+): PlacedScreen | null {
+  return placeOutput(
+    output,
+    useBroadcastStore.getState().outputs,
+    displaysOnAir(),
+    screens,
+    operatorIndex
+  )
+}
+
+async function openOnScreen(
+  output: BroadcastOutput,
+  placed: PlacedScreen
+): Promise<void> {
+  await invoke("open_broadcast_window", {
+    outputId: output.id,
+    monitorIndex: placed.index,
+    title: output.name,
+  })
+  placedScreens.set(output.id, placed)
+  void logInfo(
+    `[broadcast-ui] '${output.id}' on screen ${placed.index} (${placed.signature}), wanted ${output.monitorName ?? "automatic"}, problem=${placed.problem ?? "none"}`
+  )
+}
+
+function warnAboutScreen(output: BroadcastOutput, placed: PlacedScreen): void {
+  const id = `output-screen-${output.id}`
+  const chosen = readableScreenName(output.monitorName ?? "")
+  const used = readableScreenName(placed.key)
+  switch (placed.problem) {
+    case null:
+      toast.dismiss(id)
+      return
+    case "no-external":
+      toast.warning(`No free external screen for ${output.name}`, {
+        id,
+        duration: 15_000,
+        description:
+          "It is in a window on this screen. If a screen or mixer is connected, set your displays to Extend (Windows + P on Windows).",
+      })
+      return
+    case "substituted":
+      toast.warning(`${chosen} is not connected`, {
+        id,
+        duration: 15_000,
+        description: `${output.name} is on ${used} instead.`,
+      })
+      return
+    case "missing":
+      toast.warning(`${chosen} is not connected`, {
+        id,
+        duration: 15_000,
+        description: `${output.name} is in a window on this screen. Choose another screen in its settings.`,
+      })
+  }
+}
+
+let lastScreens: string | null = null
+let following = false
+
+/**
+ * Keep outputs that are on air on the right screen as screens come and go. An
+ * unplugged one moves to an ordinary window on the operator's screen, instead
+ * of being dropped over the controls full screen, and goes back when its
+ * screen returns.
+ */
+export async function followScreens(): Promise<void> {
+  if (following) return
+  if (displaysOnAir().size === 0) {
+    lastScreens = null
+    return
+  }
+  following = true
+  try {
+    const { screens, operatorIndex } = await listScreens()
+    // Nothing listed is a screen change in progress; look again next time.
+    if (screens.length === 0) return
+    const signature = screens.map(screenSignature).join("|")
+    if (signature === lastScreens) return
+
+    for (const [id, before] of displaysOnAir()) {
+      const output = useBroadcastStore
+        .getState()
+        .outputs.find((o) => o.id === id)
+      if (!output) continue
+      const placed = screenForOutput(output, screens, operatorIndex)
+      if (!placed || placed.signature === before.signature) continue
+      if (!(await isPreviewWindowVisible(id))) continue
+      await openOnScreen(output, placed)
+      warnAboutScreen(output, placed)
+      if (before.problem && !placed.problem)
+        toast.success(`${output.name} is on ${readableScreenName(placed.key)}`)
+    }
+    // Only now, so that a failed move is tried again.
+    lastScreens = signature
+  } catch (error) {
+    void logError(`[broadcast-ui] follow screens FAILED: ${String(error)}`)
+  } finally {
+    following = false
+  }
+}
+
 /**
  * Put an output on air: open its projector window (display) or start its NDI
  * sender (ndi). Returns whether the output actually came up. Errors surface
@@ -121,11 +263,10 @@ export async function enableOutput(output: BroadcastOutput): Promise<boolean> {
   const store = useBroadcastStore.getState()
   try {
     if (output.type === "display") {
-      await invoke("open_broadcast_window", {
-        outputId: output.id,
-        monitorIndex: output.monitorIndex,
-        title: output.name,
-      })
+      const { screens, operatorIndex } = await listScreens()
+      const placed = screenForOutput(output, screens, operatorIndex)
+      if (!placed) throw new Error("No screens were found")
+      await openOnScreen(output, placed)
       const opened = await isPreviewWindowVisible(output.id)
       void logInfo(
         `[broadcast-ui] open_broadcast_window '${output.id}' ok, visible=${opened}`
@@ -135,6 +276,7 @@ export async function enableOutput(output: BroadcastOutput): Promise<boolean> {
         ndiActive: false,
       })
       if (!opened) return false
+      warnAboutScreen(output, placed)
       store.syncBroadcastOutputFor(output.id)
       syncNdiConfigToOutput(output, false)
       // The window may still be booting; re-send the verse once it settles.
@@ -202,6 +344,8 @@ export async function disableOutput(output: BroadcastOutput): Promise<boolean> {
       () => {}
     )
     store.setOutputStatus(output.id, { previewOpen: false, ndiActive: false })
+    placedScreens.delete(output.id)
+    toast.dismiss(`output-screen-${output.id}`)
     return true
   } catch (error) {
     void logError(

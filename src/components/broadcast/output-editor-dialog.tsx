@@ -24,6 +24,11 @@ import {
   NDI_FRAME_RATE_OPTIONS,
   NDI_RESOLUTION_OPTIONS,
 } from "@/lib/broadcast-output-control"
+import {
+  readableScreenName,
+  screenKey,
+  screenLabel,
+} from "@/lib/output-screens"
 import { useBroadcastStore } from "@/stores"
 import type {
   BroadcastOutput,
@@ -41,10 +46,15 @@ interface OutputEditorDialogProps {
   /** Draft config for a new output (name/monitor defaults come from the grid). */
   draft: BroadcastOutput
   monitors: Monitor[]
+  /** The screen Rhema itself is on. */
+  operatorIndex: number
   monitorsRefreshing: boolean
   onRefreshMonitors: () => void
   onSubmit: (output: BroadcastOutput) => void
 }
+
+const AUTOMATIC_SCREEN = "auto"
+const MISSING_SCREEN = "missing"
 
 const TYPE_OPTIONS: Array<{
   value: BroadcastOutputType
@@ -73,6 +83,7 @@ export function OutputEditorDialog({
   output,
   draft,
   monitors,
+  operatorIndex,
   monitorsRefreshing,
   onRefreshMonitors,
   onSubmit,
@@ -96,6 +107,17 @@ export function OutputEditorDialog({
       setError(null)
     }
   }
+
+  // Identical screens share a name, so options go by position.
+  const screenValue = (() => {
+    if (!form.monitorName) return AUTOMATIC_SCREEN
+    const isChosen = (i: number) =>
+      monitors[i] && screenKey(monitors[i], i) === form.monitorName
+    const index = isChosen(form.monitorIndex)
+      ? form.monitorIndex
+      : monitors.findIndex((_, i) => isChosen(i))
+    return index < 0 ? MISSING_SCREEN : String(index)
+  })()
 
   const patch = (updates: Partial<BroadcastOutput>) =>
     setForm((f) => ({ ...f, ...updates }))
@@ -231,10 +253,19 @@ export function OutputEditorDialog({
                   </Button>
                 </div>
                 <Select
-                  value={String(form.monitorIndex)}
-                  onValueChange={(value) =>
-                    patch({ monitorIndex: Number(value) })
-                  }
+                  value={screenValue}
+                  onValueChange={(value) => {
+                    if (value === MISSING_SCREEN) return
+                    if (value === AUTOMATIC_SCREEN) {
+                      patch({ monitorIndex: 0, monitorName: undefined })
+                      return
+                    }
+                    const index = Number(value)
+                    patch({
+                      monitorIndex: index,
+                      monitorName: screenKey(monitors[index], index),
+                    })
+                  }}
                   disabled={monitors.length === 0}
                 >
                   <SelectTrigger
@@ -251,11 +282,21 @@ export function OutputEditorDialog({
                     />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={AUTOMATIC_SCREEN}>
+                      Automatic (external screen)
+                    </SelectItem>
                     {monitors.map((m, i) => (
-                      <SelectItem key={m.name ?? i} value={String(i)}>
-                        {m.name} ({m.size.width}&times;{m.size.height})
+                      <SelectItem key={i} value={String(i)}>
+                        {screenLabel(m, i)}
+                        {i === operatorIndex && " · this screen"}
                       </SelectItem>
                     ))}
+                    {screenValue === MISSING_SCREEN && (
+                      <SelectItem value={MISSING_SCREEN}>
+                        {readableScreenName(form.monitorName ?? "")} · not
+                        connected
+                      </SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
