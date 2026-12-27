@@ -1,3 +1,4 @@
+import { drawVideoBackground, themeVideo } from "@/lib/theme-video"
 import { clearCache } from "@chenglou/pretext"
 import {
   materializeRichInlineLineRange,
@@ -483,6 +484,10 @@ function drawBackground(
 
     case "image":
       drawImageFill(ctx, bg.image, rect, 0, imageCache)
+      break
+
+    case "video":
+      drawVideoBackground(ctx, bg.video ? themeVideo(bg.video.path) : null, rect)
       break
 
     case "transparent":

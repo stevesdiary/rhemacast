@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   canImport,
+  conflicts,
   confirmationMessage,
   formatImportReport,
   needsConfirmation,
@@ -31,7 +32,12 @@ describe("song import flow", () => {
   it("asks for confirmation only when songs would be overwritten", () => {
     expect(needsConfirmation(basePreview)).toBe(true)
     expect(
-      needsConfirmation({ ...basePreview, changedCount: 0, editedInRhemaCount: 0 })
+      needsConfirmation({
+        ...basePreview,
+        changedCount: 0,
+        editedInRhemaCount: 0,
+        items: basePreview.items.filter((i) => i.status === "new"),
+      })
     ).toBe(false)
   })
 
@@ -71,6 +77,26 @@ describe("song import flow", () => {
       editedInRhemaCount: 0,
     })
     expect(lines).toEqual(["1 new song will be added"])
+  })
+
+  it("asks about matching titles and counts what is chosen", () => {
+    const preview = {
+      ...basePreview,
+      items: [
+        ...basePreview.items,
+        { sourceId: "g", title: "Grace", status: "new" as const, titleMatch: true },
+      ],
+      newCount: 3,
+    }
+    expect(conflicts(preview).map((i) => i.title)).toEqual(["Changed", "Ọlọrun Ńlá", "Grace"])
+
+    const keepAll = { c: "keep_both", f: "keep_both" } as const
+    expect(needsConfirmation(preview, keepAll)).toBe(false)
+    expect(summarisePreview(preview, keepAll)).toContain("5 new songs will be added")
+
+    const replaceGrace = { ...keepAll, g: "replace" } as const
+    expect(needsConfirmation(preview, replaceGrace)).toBe(true)
+    expect(confirmationMessage(preview, replaceGrace)).toContain("1 song already in Rhema")
   })
 
   it("formats a saveable report with counts, backup, problems and duplicates", () => {

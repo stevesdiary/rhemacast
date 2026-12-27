@@ -1,35 +1,60 @@
-import type { ImportPreview, ImportReport } from "@/types"
+import type { ImportChoice, ImportPreview, ImportReport } from "@/types"
 
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`
 
-/** Songs already in Rhema that this import would overwrite. */
-function overwriteCount(p: ImportPreview): number {
-  return p.changedCount + p.editedInRhemaCount
+export type Choices = Record<string, ImportChoice>
+
+type Item = ImportPreview["items"][number]
+
+const changed = (i: Item) => i.status === "changed" || i.status === "edited_in_rhema"
+
+/** Songs that clash with one already in Rhema, so the operator can choose. */
+export function conflicts(p: ImportPreview): Item[] {
+  return p.items.filter((i) => changed(i) || i.titleMatch)
 }
 
-export function needsConfirmation(p: ImportPreview): boolean {
-  return overwriteCount(p) > 0
+/** Unchosen: a changed song replaces, a same-title new song is kept beside. */
+export function choiceFor(item: Item, choices: Choices): ImportChoice {
+  return choices[item.sourceId ?? ""] ?? (changed(item) ? "replace" : "keep_both")
+}
+
+/** Songs already in Rhema that this import would overwrite. */
+function replaced(p: ImportPreview, choices: Choices): Item[] {
+  return conflicts(p).filter((i) => choiceFor(i, choices) === "replace")
+}
+
+export function needsConfirmation(p: ImportPreview, choices: Choices = {}): boolean {
+  return replaced(p, choices).length > 0
 }
 
 export function canImport(p: ImportPreview): boolean {
-  return p.newCount + overwriteCount(p) > 0
+  return p.newCount + p.changedCount + p.editedInRhemaCount > 0
 }
 
 /** Plain-language lines for the preview step. Zero counts are left out. */
-export function summarisePreview(p: ImportPreview): string[] {
+export function summarisePreview(p: ImportPreview, choices: Choices = {}): string[] {
   const lines: string[] = []
-  if (p.newCount > 0) {
-    lines.push(`${plural(p.newCount, "new song", "new songs")} will be added`)
+  const out = replaced(p, choices)
+  const kept = conflicts(p).filter((i) => choiceFor(i, choices) === "keep_both")
+  const count = (items: Item[], status: Item["status"]) =>
+    items.filter((i) => i.status === status).length
+  const sameTitle = count(out, "new")
+  const added = p.newCount - sameTitle + kept.filter(changed).length
+  if (added > 0) {
+    lines.push(`${plural(added, "new song", "new songs")} will be added`)
   }
-  if (p.changedCount > 0) {
-    lines.push(
-      `${plural(p.changedCount, "song", "songs")} changed in VideoPsalm will be updated`
-    )
+  if (sameTitle > 0) {
+    lines.push(`${plural(sameTitle, "song", "songs")} with a matching title will be replaced`)
   }
-  if (p.editedInRhemaCount > 0) {
+  const updated = p.changedCount - count(kept, "changed")
+  if (updated > 0) {
+    lines.push(`${plural(updated, "song", "songs")} changed in VideoPsalm will be updated`)
+  }
+  const edited = p.editedInRhemaCount - count(kept, "edited_in_rhema")
+  if (edited > 0) {
     lines.push(
-      `${plural(p.editedInRhemaCount, "song", "songs")} you edited in Rhema will be replaced by the VideoPsalm version`
+      `${plural(edited, "song", "songs")} you edited in Rhema will be replaced by the VideoPsalm version`
     )
   }
   if (p.unchangedCount > 0) {
@@ -42,12 +67,10 @@ export function summarisePreview(p: ImportPreview): string[] {
 }
 
 /** The warning shown before overwriting. Names every song edited in Rhema. */
-export function confirmationMessage(p: ImportPreview): string {
-  const n = overwriteCount(p)
-  const edited = p.items
-    .filter((i) => i.status === "edited_in_rhema")
-    .map((i) => i.title)
-  let text = `This will replace ${plural(n, "song", "songs")} already in Rhema with the VideoPsalm version.`
+export function confirmationMessage(p: ImportPreview, choices: Choices = {}): string {
+  const out = replaced(p, choices)
+  const edited = out.filter((i) => i.status === "edited_in_rhema").map((i) => i.title)
+  let text = `This will replace ${plural(out.length, "song", "songs")} already in Rhema with the VideoPsalm version.`
   if (edited.length > 0) {
     text += ` Songs you edited in Rhema that will be replaced: ${edited.join(", ")}.`
   }

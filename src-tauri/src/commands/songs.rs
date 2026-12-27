@@ -137,13 +137,15 @@ pub fn run_song_import(
 
     // Refuse before touching anything when an overwrite is not confirmed.
     let preview = db.preview_videopsalm_import(&source).map_err(|e| e.to_string())?;
-    let overwrites = preview.changed_count + preview.edited_in_rhema_count;
+    let overwrites = db
+        .count_videopsalm_overwrites(&source, &decisions)
+        .map_err(|e| e.to_string())?;
     if overwrites > 0 && !decisions.confirm_apply {
         return Err(format!(
             "{overwrites} song(s) already in Rhema would be overwritten. Please confirm first."
         ));
     }
-    if preview.new_count + overwrites == 0 {
+    if preview.new_count + preview.changed_count + preview.edited_in_rhema_count == 0 {
         return db
             .apply_videopsalm_import(&source, &decisions, &mut |_, _| {})
             .map_err(|e| e.to_string());

@@ -62,7 +62,7 @@ export interface BroadcastTheme {
   updatedAt: number
   resolution: { width: number; height: number }
   background: {
-    type: "solid" | "gradient" | "image" | "transparent"
+    type: "solid" | "gradient" | "image" | "video" | "transparent"
     color: string
     gradient: {
       type: "linear" | "radial"
@@ -70,6 +70,13 @@ export interface BroadcastTheme {
       stops: { color: string; position: number }[]
     } | null
     image: ThemeImageFill | null
+    /** A muted loop behind the text. The file stays on disk. */
+    video?: {
+      path: string
+      name: string
+      /** Playback rate; absent means normal speed. */
+      speed?: number
+    } | null
   }
   /**
    * The container holding the reference + verse block. Its fill can be a

@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { Badge } from "@/components/ui/badge"
+import { useSortable } from "@dnd-kit/react/sortable"
 import { Button } from "@/components/ui/button"
+import { DragHandle, SortableList } from "@/components/ui/sortable-list"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import {
   PlayIcon,
   XIcon,
-  GripVerticalIcon,
   MusicIcon,
   BookOpenIcon,
-  ArrowUpIcon,
-  ArrowDownIcon,
   DownloadIcon,
   UploadIcon,
   PencilIcon,
@@ -29,10 +28,7 @@ import {
 } from "@/lib/schedule-files"
 import { ImportSongsPromptDialog } from "@/components/schedule/import-songs-prompt-dialog"
 import { EditSongDialog } from "@/components/songs/edit-song-dialog"
-import type {
-  QueueItem,
-  SongWithSections,
-} from "@/types"
+import type { QueueItem, SongWithSections } from "@/types"
 import {
   isVerseQueueItem,
   isSongQueueItem,
@@ -49,22 +45,15 @@ function ScheduleItemRow({
   index,
   isActive,
   isHighlighted,
-  onMoveUp,
-  onMoveDown,
   onEditSong,
-  isFirst,
-  isLast,
 }: {
   item: QueueItem
   index: number
   isActive: boolean
   isHighlighted: boolean
-  onMoveUp: () => void
-  onMoveDown: () => void
   onEditSong?: (song: SongWithSections) => void
-  isFirst: boolean
-  isLast: boolean
 }) {
+  const { ref, handleRef } = useSortable({ id: item.id, index })
   const handleRemove = (e: React.MouseEvent) => {
     e.stopPropagation()
     useQueueStore.getState().removeItem(item.id)
@@ -91,6 +80,7 @@ function ScheduleItemRow({
 
   return (
     <div
+      ref={ref}
       data-queue-idx={index}
       onClick={() => selectScheduleItem(index)}
       className={cn(
@@ -102,7 +92,7 @@ function ScheduleItemRow({
             : "border-transparent hover:border-border hover:bg-muted/40"
       )}
     >
-      <GripVerticalIcon className="size-3 shrink-0 text-muted-foreground/30 opacity-0 transition-opacity group-hover:opacity-100" />
+      <DragHandle handleRef={handleRef} label={title} />
 
       {isMedia ? (
         <FilmIcon className="size-3.5 shrink-0 text-purple-500/80" />
@@ -125,30 +115,6 @@ function ScheduleItemRow({
 
       {/* Reorder & Action buttons */}
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          disabled={isFirst}
-          onClick={(e) => {
-            e.stopPropagation()
-            onMoveUp()
-          }}
-          title="Move up in schedule"
-        >
-          <ArrowUpIcon className="size-2.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          disabled={isLast}
-          onClick={(e) => {
-            e.stopPropagation()
-            onMoveDown()
-          }}
-          title="Move down in schedule"
-        >
-          <ArrowDownIcon className="size-2.5" />
-        </Button>
         {isSong && (
           <Button
             variant="ghost"
@@ -285,6 +251,8 @@ export function QueuePanel() {
         activeElement?.getAttribute("contenteditable") === "true"
 
       if (isInput) return
+      // Space, Enter and arrows on a grip are dragging it, not the schedule.
+      if (activeElement?.closest("[data-drag-handle]")) return
 
       // Don't intercept if a modal or dialog is open
       const isModalOpen = Boolean(
@@ -312,17 +280,11 @@ export function QueuePanel() {
         if (activeIndex !== null) {
           selectScheduleItem(activeIndex, { forceLive: true })
         }
-      } else if (
-        e.key === "PageDown" ||
-        (e.key === " " && !e.shiftKey)
-      ) {
+      } else if (e.key === "PageDown" || (e.key === " " && !e.shiftKey)) {
         // Presentation clicker remotes send PageDown / Space globally
         e.preventDefault()
         remoteActions.queueNext()
-      } else if (
-        e.key === "PageUp" ||
-        (e.key === " " && e.shiftKey)
-      ) {
+      } else if (e.key === "PageUp" || (e.key === " " && e.shiftKey)) {
         // Presentation clicker remotes send PageUp / Shift+Space globally
         e.preventDefault()
         remoteActions.queuePrev()
@@ -333,27 +295,11 @@ export function QueuePanel() {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [activeIndex])
 
-  const handleMoveUp = (idx: number) => {
-    if (idx > 0) {
-      useQueueStore.getState().reorderItems(idx, idx - 1)
-      if (activeIndex === idx) useQueueStore.getState().setActive(idx - 1)
-      else if (activeIndex === idx - 1) useQueueStore.getState().setActive(idx)
-    }
-  }
-
-  const handleMoveDown = (idx: number) => {
-    if (idx < items.length - 1) {
-      useQueueStore.getState().reorderItems(idx, idx + 1)
-      if (activeIndex === idx) useQueueStore.getState().setActive(idx + 1)
-      else if (activeIndex === idx + 1) useQueueStore.getState().setActive(idx)
-    }
-  }
-
   return (
     <div
       data-slot="queue-panel"
       tabIndex={0}
-      className="flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card outline-none"
+      className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card outline-none"
     >
       <PanelHeader title="Schedule">
         <div className="flex items-center gap-1.5">
@@ -432,20 +378,22 @@ export function QueuePanel() {
                 service schedule
               </p>
             )}
-            {items.map((item, idx) => (
-              <ScheduleItemRow
-                key={item.id}
-                item={item}
-                index={idx}
-                isActive={idx === activeIndex}
-                isHighlighted={item.id === highlightedId}
-                onMoveUp={() => handleMoveUp(idx)}
-                onMoveDown={() => handleMoveDown(idx)}
-                onEditSong={setEditingSong}
-                isFirst={idx === 0}
-                isLast={idx === items.length - 1}
-              />
-            ))}
+            <SortableList
+              onMove={(from, to) =>
+                useQueueStore.getState().reorderItems(from, to)
+              }
+            >
+              {items.map((item, idx) => (
+                <ScheduleItemRow
+                  key={item.id}
+                  item={item}
+                  index={idx}
+                  isActive={idx === activeIndex}
+                  isHighlighted={item.id === highlightedId}
+                  onEditSong={setEditingSong}
+                />
+              ))}
+            </SortableList>
           </div>
         </div>
       </div>

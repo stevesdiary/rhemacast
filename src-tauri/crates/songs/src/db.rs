@@ -913,7 +913,7 @@ mod tests {
         db.update_song(&edited, &created.sections).unwrap();
         expect_new(&db, "update_song");
 
-        db.apply_videopsalm_import(&one_song_source(), &crate::models::ImportDecisions { confirm_apply: false }, &mut |_, _| {}).unwrap();
+        db.apply_videopsalm_import(&one_song_source(), &crate::models::ImportDecisions::default(), &mut |_, _| {}).unwrap();
         expect_new(&db, "import");
 
         db.delete_song(created.song.id).unwrap();

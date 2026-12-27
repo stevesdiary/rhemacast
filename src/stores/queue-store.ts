@@ -88,7 +88,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const items = [...state.items]
       const [moved] = items.splice(fromIndex, 1)
       items.splice(toIndex, 0, moved)
-      return { items }
+      const active = state.activeIndex === null ? null : state.items[state.activeIndex]
+      return { items, activeIndex: active ? items.indexOf(active) : state.activeIndex }
     }),
   setActive: (activeIndex) => set({ activeIndex }),
   clearQueue: () => set({ items: [], activeIndex: null }),

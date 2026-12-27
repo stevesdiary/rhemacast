@@ -15,12 +15,15 @@ import { Button } from "@/components/ui/button"
 import { previewSongImport, runSongImport } from "@/stores/songs-store"
 import {
   canImport,
+  choiceFor,
+  type Choices,
   confirmationMessage,
+  conflicts,
   formatImportReport,
   needsConfirmation,
   summarisePreview,
 } from "@/lib/song-import-flow"
-import type { ImportPreview, ImportReport } from "@/types"
+import type { ImportChoice, ImportPreview, ImportReport } from "@/types"
 
 type Step =
   | { kind: "choose" }
@@ -38,6 +41,65 @@ function errorText(err: unknown): string {
   return typeof err === "string" ? err : err instanceof Error ? err.message : String(err)
 }
 
+/** One choice per song that clashes with a song already in Rhema. */
+function ConflictList({
+  preview,
+  choices,
+  onChange,
+}: {
+  preview: ImportPreview
+  choices: Choices
+  onChange: (next: Choices) => void
+}) {
+  const items = conflicts(preview)
+  if (items.length === 0) return null
+  const all = (choice: ImportChoice) =>
+    onChange(Object.fromEntries(items.map((i) => [i.sourceId ?? "", choice])))
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">Already in Rhema ({items.length})</span>
+        <span className="flex gap-1">
+          <Button size="xs" variant="ghost" onClick={() => all("keep_both")}>
+            Keep all
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => all("replace")}>
+            Replace all
+          </Button>
+        </span>
+      </div>
+      <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+        {items.map((item) => (
+          <li key={item.sourceId} className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate" title={item.title}>
+              {item.title}
+              <span className="ml-1 text-muted-foreground">
+                {item.titleMatch
+                  ? "same title"
+                  : item.status === "edited_in_rhema"
+                    ? "edited in Rhema"
+                    : "changed in VideoPsalm"}
+              </span>
+            </span>
+            <select
+              aria-label={`What to do with ${item.title}`}
+              className="shrink-0 rounded border border-border bg-background px-1 py-0.5"
+              value={choiceFor(item, choices)}
+              onChange={(e) =>
+                onChange({ ...choices, [item.sourceId ?? ""]: e.target.value as ImportChoice })
+              }
+            >
+              <option value="keep_both">Keep both</option>
+              <option value="replace">Replace</option>
+            </select>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** Mounted only while open, so each opening starts from a clean first step. */
 export function ImportSongsDialog({ open: isOpen, onOpenChange }: Props) {
   if (!isOpen) return null
@@ -50,6 +112,12 @@ function ImportSongsDialogBody({
   const [step, setStep] = useState<Step>({ kind: "choose" })
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
+  const [choices, setChoices] = useState<Choices>({})
+  // A changed choice changes what gets overwritten, so it is confirmed again.
+  const choose = (next: Choices) => {
+    setChoices(next)
+    setConfirmed(false)
+  }
 
   useEffect(() => {
     if (step.kind !== "importing") return
@@ -80,6 +148,7 @@ function ImportSongsDialogBody({
     try {
       const preview = await previewSongImport(selected)
       setConfirmed(false)
+      setChoices({})
       setStep({ kind: "preview", path: selected, preview })
     } catch (err) {
       setStep({ kind: "choose" })
@@ -89,11 +158,12 @@ function ImportSongsDialogBody({
     }
   }, [])
 
-  const startImport = useCallback(async (path: string, preview: ImportPreview) => {
+  const startImport = useCallback(async (path: string, preview: ImportPreview, choices: Choices) => {
     setStep({ kind: "importing", done: 0, total: preview.total })
     try {
       const report = await runSongImport(path, {
-        confirmApply: needsConfirmation(preview),
+        confirmApply: needsConfirmation(preview, choices),
+        choices,
       })
       setStep({ kind: "report", report })
     } catch (err) {
@@ -154,7 +224,7 @@ function ImportSongsDialogBody({
                   ` (for example: ${step.preview.sampleTitles.join(", ")})`}
               </p>
               <ul className="list-disc pl-5 text-muted-foreground">
-                {summarisePreview(step.preview).map((l) => (
+                {summarisePreview(step.preview, choices).map((l) => (
                   <li key={l}>{l}</li>
                 ))}
               </ul>
@@ -170,7 +240,8 @@ function ImportSongsDialogBody({
                   </ul>
                 </details>
               )}
-              {needsConfirmation(step.preview) && (
+              <ConflictList preview={step.preview} choices={choices} onChange={choose} />
+              {needsConfirmation(step.preview, choices) && (
                 <label className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
                   <input
                     type="checkbox"
@@ -178,7 +249,7 @@ function ImportSongsDialogBody({
                     checked={confirmed}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />
-                  <span>{confirmationMessage(step.preview)}</span>
+                  <span>{confirmationMessage(step.preview, choices)}</span>
                 </label>
               )}
             </div>
@@ -189,11 +260,11 @@ function ImportSongsDialogBody({
               <Button
                 disabled={
                   !canImport(step.preview) ||
-                  (needsConfirmation(step.preview) && !confirmed)
+                  (needsConfirmation(step.preview, choices) && !confirmed)
                 }
-                onClick={() => startImport(step.path, step.preview)}
+                onClick={() => startImport(step.path, step.preview, choices)}
               >
-                {needsConfirmation(step.preview)
+                {needsConfirmation(step.preview, choices)
                   ? "Replace and import"
                   : "Import songs"}
               </Button>
