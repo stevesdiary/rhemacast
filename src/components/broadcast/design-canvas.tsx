@@ -7,6 +7,7 @@ import {
   type VerseLayoutMetrics,
 } from "@/lib/verse-renderer"
 import { seedFreeBoxesFromMetrics, SAMPLE_VERSE } from "@/lib/theme-migrations"
+import { alignmentGuides, snapToFrame } from "@/lib/alignment-guides"
 import { preloadThemeImages, themeImageCache } from "@/lib/theme-image-cache"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,6 +22,9 @@ import type { BroadcastTheme } from "@/types"
 
 const WS_WIDTH = 1920
 const WS_HEIGHT = 1080
+/** How close, in pixels on screen, a dragged box has to be to snap. */
+const SNAP_PX = 6
+const GUIDE_COLOR = "#22d3ee"
 
 export function DesignCanvas() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -226,21 +230,32 @@ export function DesignCanvas() {
       if (!box) return
       const widthPx = (box.width / 100) * WS_WIDTH
       const heightPx = (box.height / 100) * WS_HEIGHT
+      const reach = SNAP_PX / canvas.getZoom()
+      const snap = (px: number, size: number, frame: number) =>
+        (snapToFrame((px / frame) * 100, size, (reach / frame) * 100) * frame) /
+        100
       const localX = clamp(
-        obj.left - wsTopLeft.x,
+        snap(obj.left - wsTopLeft.x, box.width, WS_WIDTH),
         0,
         Math.max(0, WS_WIDTH - widthPx)
       )
       const localY = clamp(
-        obj.top - wsTopLeft.y,
+        snap(obj.top - wsTopLeft.y, box.height, WS_HEIGHT),
         0,
         Math.max(0, WS_HEIGHT - heightPx)
       )
+      // Keep the outline on the text it stands for.
+      obj.set({ left: wsTopLeft.x + localX, top: wsTopLeft.y + localY })
       store.updateDraftNested(`layout.${key}`, {
         ...box,
         x: Math.round((localX / WS_WIDTH) * 10000) / 100,
         y: Math.round((localY / WS_HEIGHT) * 10000) / 100,
       })
+    })
+
+    canvas.on("after:render", ({ ctx }) => {
+      const ws = objectsRef.current.workspace
+      if (ws) drawAlignmentGuides(ctx, canvas, ws)
     })
 
     const endDrag = () => {
@@ -568,6 +583,42 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
+/** Lines across the frame wherever the selected text box is aligned to it. */
+function drawAlignmentGuides(
+  ctx: CanvasRenderingContext2D,
+  canvas: fabric.Canvas,
+  workspace: fabric.Rect
+): void {
+  const { draftTheme, selectedElement } = useBroadcastStore.getState()
+  if (!selectedElement || draftTheme?.layout.mode !== "free") return
+  const { referenceBox, verseBox } = draftTheme.layout
+  const box = selectedElement === "reference" ? referenceBox : verseBox
+  if (!box) return
+
+  const { vertical, horizontal } = alignmentGuides(box)
+  const [zoomX, , , zoomY, panX, panY] = canvas.viewportTransform
+  const origin = workspace.getPointByOrigin("left", "top")
+  const toX = (percent: number) =>
+    (origin.x + (percent / 100) * WS_WIDTH) * zoomX + panX
+  const toY = (percent: number) =>
+    (origin.y + (percent / 100) * WS_HEIGHT) * zoomY + panY
+
+  ctx.save()
+  ctx.strokeStyle = GUIDE_COLOR
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  for (const x of vertical) {
+    ctx.moveTo(toX(x), toY(0))
+    ctx.lineTo(toX(x), toY(100))
+  }
+  for (const y of horizontal) {
+    ctx.moveTo(toX(0), toY(y))
+    ctx.lineTo(toX(100), toY(y))
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
 /** Editor-only checkerboard so transparent backgrounds read as such (output stays truly transparent). */
 function drawTransparencyCheckerboard(ctx: CanvasRenderingContext2D): void {
   const size = 40
@@ -586,11 +637,15 @@ function drawTransparencyCheckerboard(ctx: CanvasRenderingContext2D): void {
   ctx.restore()
 }
 
+/** Reused, because a new 8 MB bitmap for every step of a drag piles up. */
+let themeBitmap: HTMLCanvasElement | null = null
+
 function renderThemeBitmap(theme: BroadcastTheme): {
   bitmap: HTMLCanvasElement
   metrics: ReturnType<typeof renderVerse>
 } {
-  const offscreen = document.createElement("canvas")
+  const offscreen = (themeBitmap ??= document.createElement("canvas"))
+  // Setting the size also clears the previous drawing.
   offscreen.width = WS_WIDTH
   offscreen.height = WS_HEIGHT
   const ctx = offscreen.getContext("2d")

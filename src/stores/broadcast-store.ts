@@ -155,12 +155,37 @@ function mediaForOutput(state: BroadcastState): MediaPayload | null {
   return { ...liveMedia, startAt: mediaStatus.time, paused: !mediaStatus.playing }
 }
 
-function emitDraftToBroadcast(state: BroadcastState): void {
+const DRAFT_INTERVAL_MS = 100
+let draftSending = false
+let draftChanged = false
+
+/**
+ * Show the draft on the outputs. A theme carries its pictures, often several
+ * megabytes, and a drag changes it many times per frame, so one is sent at a
+ * time and only the latest one follows.
+ */
+function emitDraftToBroadcast(get: () => BroadcastState): void {
+  if (draftSending) {
+    draftChanged = true
+    return
+  }
+  draftSending = true
+  draftChanged = false
+  const wait = new Promise((resolve) => setTimeout(resolve, DRAFT_INTERVAL_MS))
+  void Promise.all([sendDraft(get()), wait]).then(() => {
+    draftSending = false
+    if (draftChanged) emitDraftToBroadcast(get)
+  })
+}
+
+async function sendDraft(state: BroadcastState): Promise<void> {
   if (!state.draftTheme) return
   const verse = state.isLive ? state.liveVerse : null
   for (const output of state.outputs) {
     if (output.themeId !== state.editingThemeId) continue
-    void emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
+    const status = state.outputStatus[output.id]
+    if (!status?.previewOpen && !status?.ndiActive) continue
+    await emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
       theme: state.draftTheme,
       verse,
       media: mediaForOutput(state),
@@ -487,7 +512,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
         ? { ...s.draftTheme, ...updates, updatedAt: Date.now() }
         : null,
     }))
-    emitDraftToBroadcast(get())
+    emitDraftToBroadcast(get)
   },
   updateDraftNested: (path, value) => {
     set((s) => ({
@@ -499,7 +524,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
           ) as unknown as BroadcastTheme)
         : null,
     }))
-    emitDraftToBroadcast(get())
+    emitDraftToBroadcast(get)
   },
   saveDraft: () => {
     const { draftTheme } = get()
