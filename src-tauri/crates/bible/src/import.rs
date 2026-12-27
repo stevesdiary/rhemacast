@@ -93,17 +93,25 @@ pub fn canonical_info(raw: &str) -> Option<&'static CanonicalBook> {
         .replace("third", "3")
         .replace("1st", "1")
         .replace("2nd", "2")
-        .replace("3rd", "3")
-        .replace("i ", "1 ")
-        .replace("ii ", "2 ")
-        .replace("iii ", "3 ")
-        .replace("psalm", "psalms")
-        .replace("song of songs", "song of solomon")
-        .replace("canticle of canticles", "song of solomon")
-        .replace("revelations", "revelation")
-        .replace("revelation of john", "revelation");
+        .replace("3rd", "3");
 
-    let cleaned = cleaned.trim();
+    // Whole words only: "ii samuel" contains "i ", and "psalms" "psalm".
+    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
+    if words.len() > 1 {
+        words[0] = match words[0] {
+            "i" => "1",
+            "ii" => "2",
+            "iii" => "3",
+            word => word,
+        };
+    }
+    let cleaned = words.join(" ");
+    let cleaned = match cleaned.as_str() {
+        "psalm" => "psalms",
+        "song of songs" | "canticle of canticles" => "song of solomon",
+        "revelations" | "revelation of john" => "revelation",
+        name => name,
+    };
 
     for b in CANONICAL_BOOKS {
         if b.name.eq_ignore_ascii_case(cleaned)
@@ -501,6 +509,40 @@ mod tests {
 
         let rev = canonical_info("Revelations").unwrap();
         assert_eq!(rev.number, 66);
+    }
+
+    #[test]
+    fn every_book_is_found_by_its_own_name_and_abbreviation() {
+        for book in CANONICAL_BOOKS {
+            for name in [book.name, book.abbreviation] {
+                assert_eq!(canonical_info(name).map(|b| b.number), Some(book.number), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn books_are_found_by_other_common_names() {
+        for (name, number) in [
+            ("I Samuel", 9),
+            ("II Samuel", 10),
+            ("Second Kings", 12),
+            ("2nd Chronicles", 14),
+            ("Song of Songs", 22),
+            ("III John", 64),
+            ("Revelation of John", 66),
+        ] {
+            assert_eq!(canonical_info(name).map(|b| b.number), Some(number), "{name}");
+        }
+        assert!(canonical_info("Tobit").is_none());
+    }
+
+    #[test]
+    fn a_bible_without_genesis_keeps_psalms_as_psalms() {
+        let json = r#"{ "books": [ { "name": "Psalms", "chapters": [
+            { "chapter": 1, "verses": [ { "verse": 1, "text": "Blessed is the man" } ] }
+        ] } ] }"#;
+        let parsed = parse_bible_json(json).unwrap();
+        assert_eq!((parsed[0].book_number, parsed[0].name.as_str()), (19, "Psalms"));
     }
 
     #[test]
