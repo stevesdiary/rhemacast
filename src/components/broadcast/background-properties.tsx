@@ -219,6 +219,23 @@ function VideoSection() {
       <p className="truncate text-[0.625rem] text-muted-foreground" title={video?.path}>
         {video?.name ?? "No video chosen"}
       </p>
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-medium text-muted-foreground">
+          Play Speed
+        </label>
+        <span className="text-[0.625rem] tabular-nums text-muted-foreground">
+          {(video?.speed ?? 1).toFixed(2)}×
+        </span>
+      </div>
+      <Slider
+        aria-label="Play speed"
+        min={0.25}
+        max={2}
+        step={0.05}
+        disabled={!video}
+        value={[video?.speed ?? 1]}
+        onValueChange={([v]) => update("background.video.speed", v)}
+      />
       <p className="text-[0.625rem] text-muted-foreground">
         Plays muted on a loop on the output and NDI. Panels here show one frame.
         The file must stay where it is.

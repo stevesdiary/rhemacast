@@ -71,7 +71,12 @@ export interface BroadcastTheme {
     } | null
     image: ThemeImageFill | null
     /** A muted loop behind the text. The file stays on disk. */
-    video?: { path: string; name: string } | null
+    video?: {
+      path: string
+      name: string
+      /** Playback rate; absent means normal speed. */
+      speed?: number
+    } | null
   }
   /**
    * The container holding the reference + verse block. Its fill can be a

@@ -157,6 +157,8 @@ function BroadcastCanvas() {
           : undefined
       void (path ? loadThemeVideo(path) : Promise.resolve(null)).then((video) => {
         if (latestData.current !== data) return // newer content won
+        // Before the early return: a new speed arrives for a loop already running.
+        if (video) video.playbackRate = data.theme.background.video?.speed ?? 1
         if (loopRef.current === video) return
         loopRef.current?.pause()
         loopRef.current = video
