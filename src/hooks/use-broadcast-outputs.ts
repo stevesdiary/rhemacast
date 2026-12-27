@@ -3,7 +3,7 @@ import type { MediaStatus } from "@/types"
 import { useEffect } from "react"
 import { MAIN_OUTPUT_ID } from "@/types"
 import { listen } from "@tauri-apps/api/event"
-import { followScreens } from "@/lib/broadcast-output-control"
+import { checkScreens } from "@/lib/broadcast-output-control"
 import { useBroadcastStore } from "@/stores"
 
 const SCREEN_CHECK_MS = 2000
@@ -69,7 +69,8 @@ export function useBroadcastOutputs(): void {
       }
     )
 
-    const screenCheck = setInterval(() => void followScreens(), SCREEN_CHECK_MS)
+    void checkScreens()
+    const screenCheck = setInterval(() => void checkScreens(), SCREEN_CHECK_MS)
 
     return () => {
       clearInterval(screenCheck)

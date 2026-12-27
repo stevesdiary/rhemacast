@@ -12,10 +12,11 @@ import {
 import {
   placeOutput,
   readableScreenName,
+  screenKey,
   screenSignature,
   type PlacedScreen,
 } from "@/lib/output-screens"
-import { useBroadcastStore } from "@/stores"
+import { useBroadcastStore, useSettingsStore } from "@/stores"
 import type {
   BroadcastOutput,
   NdiAlphaMode,
@@ -353,5 +354,53 @@ export async function disableOutput(output: BroadcastOutput): Promise<boolean> {
     )
     toast.error("Could not stop output", { description: String(error) })
     return false
+  }
+}
+
+/** The screens already acted on, so that only a newly connected one starts outputs. */
+let knownScreens = new Set<string>()
+let checking = false
+
+/**
+ * Start display outputs on external screens that have just been connected, or
+ * that are there at launch. Going by new screens means an output the operator
+ * switched off stays off until its screen is connected again.
+ */
+async function startOnNewScreens(): Promise<void> {
+  if (!useSettingsStore.getState().autoStartDisplays) {
+    // Forget them, so turning the setting on starts outputs straight away.
+    knownScreens = new Set()
+    return
+  }
+  const { screens, operatorIndex } = await listScreens()
+  // Nothing listed is a screen change in progress, not a disconnection.
+  if (screens.length === 0) return
+  const before = knownScreens
+  knownScreens = new Set(screens.map(screenKey))
+  if (screens.every((s, i) => before.has(screenKey(s, i)))) return
+
+  for (const { id } of useBroadcastStore.getState().outputs) {
+    // Read again each time: starting one output takes a while.
+    const { outputs, outputStatus } = useBroadcastStore.getState()
+    const output = outputs.find((o) => o.id === id)
+    if (output?.type !== "display" || outputStatus[id]?.previewOpen) continue
+    const placed = screenForOutput(output, screens, operatorIndex)
+    if (!placed || placed.problem || placed.index === operatorIndex) continue
+    if (before.has(placed.key)) continue
+    await enableOutput(output)
+  }
+}
+
+/** Run regularly: react to screens being connected and disconnected. */
+export async function checkScreens(): Promise<void> {
+  if (checking) return
+  checking = true
+  try {
+    await followScreens()
+    await startOnNewScreens()
+  } catch (error) {
+    void logError(`[broadcast-ui] check screens FAILED: ${String(error)}`)
+  } finally {
+    checking = false
   }
 }

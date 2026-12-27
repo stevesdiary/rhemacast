@@ -63,9 +63,9 @@ On the very first launch, macOS will show a message that the app cannot be opene
 
 ### Step 2: Connect Your Projector / TV Screen
 1. Connect your HDMI cable from your computer to your church projector or second screen.
-2. In the top bar of Rhema Pro, click **Outputs** (or open **Broadcast Outputs**).
-3. Under **Display Output**, select your projector screen and click **Open Output Window**.
-4. Full-screen Bible scriptures and hymns will now display on your projector.
+2. Set your computer to extend its displays, not mirror them. On Windows, press <kbd>Windows</kbd> + <kbd>P</kbd> and choose **Extend**. On a Mac, open **System Settings > Displays** and set the second screen to **Extended display**.
+3. Rhema Pro fills the second screen by itself within a few seconds. There is no window to drag.
+4. To switch the output off, or to choose a different screen, click the **Broadcast Settings** icon in the top bar. To stop outputs starting by themselves, turn off **Start displays automatically** there.
 
 ### Step 3: Presenting Scriptures & Hymns During the Service
 - **Automatic Bible Detection**: As the preacher speaks a scripture (e.g., *"Turn with me to John chapter 3 verse 16"*), Rhema Pro will automatically detect and highlight the verse on your screen.
