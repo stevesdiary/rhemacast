@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
+import { themeForSlide } from "@/lib/slide-theme"
 import { cn } from "@/lib/utils"
 import {
   ndiFrameRateToNumber,
@@ -73,11 +74,12 @@ export function OutputCard({
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(output.name)
 
-  const theme = themes.find((t) => t.id === output.themeId) ?? themes[0]
   const onAir =
     output.type === "display"
       ? (status?.previewOpen ?? false)
       : (status?.ndiActive ?? false)
+  const slide = isLive && onAir ? liveVerse : null
+  const theme = themeForSlide(themes, output, slide)
   const isDefault = output.id === MAIN_OUTPUT_ID
 
   const commitRename = () => {
@@ -101,7 +103,7 @@ export function OutputCard({
         ) : theme ? (
           <CanvasVerse
             theme={theme}
-            verse={isLive && onAir ? liveVerse : null}
+            verse={slide}
             className={cn(
               "aspect-video w-full",
               !onAir && "opacity-45 saturate-50"

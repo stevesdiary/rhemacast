@@ -16,6 +16,7 @@ import {
   LOWER_THIRDS,
   CLASSIC_DARK,
 } from "@/lib/builtin-themes"
+import { themeForSlide } from "@/lib/slide-theme"
 import { normalizeTheme } from "@/lib/theme-migrations"
 
 type SelectedElement = "verse" | "reference" | null
@@ -65,6 +66,8 @@ interface BroadcastState {
   renameTheme: (id: string, name: string) => void
   togglePinTheme: (id: string) => void
   setActiveTheme: (id: string) => void
+  /** The main output's theme for songs; null makes them follow its own theme. */
+  setSongTheme: (id: string | null) => void
   setLive: (live: boolean) => void
   setLiveVerse: (verse: VerseRenderData | null, source?: Verse | null) => void
   setPreviewVerse: (verse: VerseRenderData | null) => void
@@ -182,7 +185,8 @@ async function sendDraft(state: BroadcastState): Promise<void> {
   if (!state.draftTheme) return
   const verse = state.isLive ? state.liveVerse : null
   for (const output of state.outputs) {
-    if (output.themeId !== state.editingThemeId) continue
+    const shown = themeForSlide(state.themes, output, verse)
+    if (shown.id !== state.editingThemeId) continue
     const status = state.outputStatus[output.id]
     if (!status?.previewOpen && !status?.ndiActive) continue
     await emitTo(outputWindowLabel(output.id), "broadcast:verse-update", {
@@ -274,6 +278,9 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
 
     set({
       themes: remainingThemes,
+      outputs: s.outputs.map((o) =>
+        o.songThemeId === id ? { ...o, songThemeId: undefined } : o
+      ),
       activeThemeId: nextActiveId,
       editingThemeId: nextEditingId,
       draftTheme: nextDraft,
@@ -340,12 +347,13 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     const s = get()
     const output = s.outputs.find((o) => o.id === outputId)
     if (!output) return
-    const theme = s.themes.find((t) => t.id === output.themeId) ?? s.themes[0]
+    const verse = s.isLive ? s.liveVerse : null
+    const theme = themeForSlide(s.themes, output, verse)
     if (!theme) return
 
     void emitTo(outputWindowLabel(outputId), "broadcast:verse-update", {
       theme,
-      verse: s.isLive ? s.liveVerse : null,
+      verse,
       media: mediaForOutput(s),
     }).catch(() => {})
   },
@@ -356,6 +364,9 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   },
   setActiveTheme: (activeThemeId) => {
     get().setOutputTheme(MAIN_OUTPUT_ID, activeThemeId)
+  },
+  setSongTheme: (id) => {
+    get().updateOutput(MAIN_OUTPUT_ID, { songThemeId: id ?? undefined })
   },
 
   // Output management
@@ -372,7 +383,8 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
         ? { activeThemeId: patch.themeId }
         : {}),
     }))
-    if (patch.themeId) get().syncBroadcastOutputFor(id)
+    if (patch.themeId || "songThemeId" in patch)
+      get().syncBroadcastOutputFor(id)
   },
   removeOutput: (id) => {
     if (id === MAIN_OUTPUT_ID) return
@@ -549,6 +561,9 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
       for (const output of get().outputs) {
         if (output.themeId === draftTheme.id) {
           get().setOutputTheme(output.id, customTheme.id)
+        }
+        if (output.songThemeId === draftTheme.id) {
+          get().updateOutput(output.id, { songThemeId: customTheme.id })
         }
       }
     } else {

@@ -37,6 +37,7 @@ export function toSongRenderData(
     : ""
 
   return {
+    kind: "song",
     reference,
     segments: [{ text: lyrics }],
   }
