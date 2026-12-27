@@ -45,7 +45,7 @@ export function UpdateRow() {
           <p className="text-sm font-medium">Rhema Pro {version}</p>
           <p role="status" className="text-xs text-muted-foreground">
             {typeof check === "object"
-              ? `Version ${check.version} is available. Download it, close Rhema Pro, then run the installer.`
+              ? `Version ${check.version} is available. ${check.steps}`
               : messages[check]}
           </p>
         </div>

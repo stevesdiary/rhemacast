@@ -30,7 +30,7 @@ export function showWaitingUpdate(): void {
     id: NOTICE_ID,
     duration: Infinity,
     closeButton: true,
-    description: "Download it, close Rhema Pro, then run the installer.",
+    description: update.steps,
     action: {
       label: "Download",
       onClick: () => void downloadUpdate(update),

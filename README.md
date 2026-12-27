@@ -27,16 +27,17 @@ signing certificate behind this project — so each OS warns on first run.
 
 **Windows:** SmartScreen warns — _More info → Run anyway_.
 
-**macOS:** drag `Rhema.app` to Applications first, then open it. Gatekeeper
+**macOS:** drag `Rhema Pro.app` to Applications first, then open it. Gatekeeper
 blocks unsigned apps that carry the browser's quarantine flag; on macOS 15 and
 newer the right-click → Open trick no longer works, so use:
 
-- **System Settings → Privacy & Security**, scroll to the blocked-app notice,
+- click **Done** on the warning (not **Move to Trash**), go to
+  **System Settings → Privacy & Security**, scroll to the blocked-app notice,
   then **Open Anyway**, or
 - clear the quarantine flag yourself:
 
   ```sh
-  xattr -cr /Applications/Rhema.app
+  xattr -cr "/Applications/Rhema Pro.app"
   ```
 
 Releases do **not** bundle the embedding model or the Whisper model — together
