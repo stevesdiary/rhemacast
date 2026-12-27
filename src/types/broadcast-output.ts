@@ -20,6 +20,8 @@ export interface BroadcastOutput {
   name: string
   type: BroadcastOutputType
   themeId: string
+  /** The theme for song lyrics. Omitted: songs use themeId too. */
+  songThemeId?: string
   /** Kept even while type === "ndi" so switching types is lossless. */
   monitorIndex: number
   /** The chosen screen. Omitted: pick an external screen automatically. */

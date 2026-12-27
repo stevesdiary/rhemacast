@@ -5,6 +5,8 @@ import { PreviewMedia } from "./preview-media"
 import { useBibleStore, useBroadcastStore } from "@/stores"
 import { bibleActions } from "@/hooks/use-bible"
 import { toVerseRenderData } from "@/hooks/use-broadcast"
+import { themeForSlide } from "@/lib/slide-theme"
+import { MAIN_OUTPUT_ID } from "@/types"
 
 export function PreviewPanel() {
   const selectedVerse = useBibleStore((s) => s.selectedVerse)
@@ -40,10 +42,11 @@ export function PreviewPanel() {
   )
   const previewMedia = useBroadcastStore((s) => s.previewMedia)
   const themes = useBroadcastStore((s) => s.themes)
-  const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
+  const mainOutput = useBroadcastStore((s) =>
+    s.outputs.find((o) => o.id === MAIN_OUTPUT_ID)
+  )
   const previewVerse = useBroadcastStore((s) => s.previewVerse)
 
-  const activeTheme = themes.find((t) => t.id === activeThemeId) ?? themes[0]
   const translation =
     translations.find((t) => t.id === activeTranslationId)?.abbreviation ??
     "KJV"
@@ -51,6 +54,7 @@ export function PreviewPanel() {
   const verseData =
     previewVerse ??
     (selectedVerse ? toVerseRenderData(selectedVerse, translation) : null)
+  const activeTheme = themeForSlide(themes, mainOutput, verseData)
 
   return (
     <div

@@ -10,9 +10,11 @@ import {
   CheckCircleIcon,
   PinIcon,
   PinOffIcon,
+  MusicIcon,
   Trash2Icon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { MAIN_OUTPUT_ID } from "@/types"
 import { ThemeLibrary } from "@/components/broadcast/theme-library"
 import { DesignCanvas } from "@/components/broadcast/design-canvas"
 import { PropertiesPanel } from "@/components/broadcast/properties-panel"
@@ -23,9 +25,13 @@ export function ThemeDesigner() {
   const themes = useBroadcastStore((s) => s.themes)
   const editingThemeId = useBroadcastStore((s) => s.editingThemeId)
   const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
+  const songThemeId = useBroadcastStore(
+    (s) => s.outputs.find((o) => o.id === MAIN_OUTPUT_ID)?.songThemeId
+  )
 
   const currentTheme = themes.find((t) => t.id === editingThemeId) ?? draftTheme
   const isActive = currentTheme ? currentTheme.id === activeThemeId : false
+  const isSongTheme = currentTheme ? currentTheme.id === songThemeId : false
   const isPinned = currentTheme ? Boolean(currentTheme.pinned) : false
   const isBuiltin = currentTheme ? Boolean(currentTheme.builtin) : false
 
@@ -111,6 +117,30 @@ export function ThemeDesigner() {
                     Set as Active
                   </Button>
                 )}
+
+                {/* Song theme button */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={isSongTheme}
+                  className={cn(
+                    "h-8 gap-1.5 text-xs font-medium",
+                    isSongTheme && "border-sky-500/50 bg-sky-500/10 text-sky-500"
+                  )}
+                  onClick={() => {
+                    useBroadcastStore
+                      .getState()
+                      .setSongTheme(isSongTheme ? null : currentTheme.id)
+                  }}
+                  title={
+                    isSongTheme
+                      ? "Stop using this theme for songs"
+                      : "Always show songs in this theme, whichever theme is active"
+                  }
+                >
+                  <MusicIcon className="size-3.5" />
+                  {isSongTheme ? "Song theme" : "Use for songs"}
+                </Button>
 
                 {/* Pin / Unpin Button */}
                 <Button

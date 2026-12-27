@@ -168,6 +168,7 @@ export function BroadcastOutputsDialog({
         name: next.name,
         type: next.type,
         themeId: next.themeId,
+        songThemeId: next.songThemeId,
         monitorIndex: next.monitorIndex,
         monitorName: next.monitorName,
         ndi: next.ndi,
