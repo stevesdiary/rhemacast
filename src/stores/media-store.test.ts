@@ -33,17 +33,17 @@ describe("media store", () => {
     expect(items.map((i) => i.fit)).toEqual(["fit", "fit", "fit"])
   })
 
-  it("swaps two files to reorder the list", async () => {
+  it("moves a dragged file to where it was dropped", async () => {
     const { useMediaStore } = await freshStore()
     await useMediaStore.getState().addPaths(["/m/a.mp4", "/m/b.mp3", "/m/c.png"])
     const [a, , c] = useMediaStore.getState().items
+    const names = () => useMediaStore.getState().items.map((i) => i.name)
 
-    // Neighbours in a filtered view need not be neighbours in the list.
-    useMediaStore.getState().swap(c.id, a.id)
-    expect(useMediaStore.getState().items.map((i) => i.name)).toEqual(["c.png", "b.mp3", "a.mp4"])
+    useMediaStore.getState().move(c.id, a.id)
+    expect(names()).toEqual(["c.png", "a.mp4", "b.mp3"])
 
-    useMediaStore.getState().swap(a.id, "gone")
-    expect(useMediaStore.getState().items.map((i) => i.name)).toEqual(["c.png", "b.mp3", "a.mp4"])
+    useMediaStore.getState().move(a.id, "gone")
+    expect(names()).toEqual(["c.png", "a.mp4", "b.mp3"])
   })
 
   it("skips duplicates and unsupported files", async () => {

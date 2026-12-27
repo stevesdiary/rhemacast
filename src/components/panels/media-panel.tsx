@@ -1,9 +1,20 @@
 import { useEffect, useState } from "react"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
-import { ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, FilmIcon, ListPlusIcon, MusicIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react"
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FilmIcon,
+  ListPlusIcon,
+  MusicIcon,
+  PlayIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
 import { toast } from "sonner"
+import { useSortable } from "@dnd-kit/react/sortable"
 import { Button } from "@/components/ui/button"
+import { DragHandle, SortableList } from "@/components/ui/sortable-list"
 import { cn } from "@/lib/utils"
 import { MEDIA_EXTENSIONS } from "@/lib/media-kind"
 import { goLive } from "@/lib/go-live-media"
@@ -51,7 +62,8 @@ function addToSchedule(item: MediaItem) {
 }
 
 function Thumbnail({ item, missing }: { item: MediaItem; missing: boolean }) {
-  const box = "flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/60 text-white/60"
+  const box =
+    "flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/60 text-white/60"
   if (missing || item.kind === "audio") {
     const Icon = item.kind === "audio" ? MusicIcon : FilmIcon
     return (
@@ -64,9 +76,19 @@ function Thumbnail({ item, missing }: { item: MediaItem; missing: boolean }) {
   return (
     <span className={box}>
       {item.kind === "image" ? (
-        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
       ) : (
-        <video src={src} muted preload="metadata" className="h-full w-full object-cover" />
+        <video
+          src={src}
+          muted
+          preload="metadata"
+          className="h-full w-full object-cover"
+        />
       )}
     </span>
   )
@@ -76,30 +98,33 @@ function MediaRow({
   item,
   selected,
   onSelect,
-  above,
-  below,
+  index,
 }: {
-  /** The files shown either side of this one, if any. */
-  above?: MediaItem
-  below?: MediaItem
+  /** Position among the files shown. */
+  index: number
   item: MediaItem
   selected: boolean
   onSelect: (selected: boolean) => void
 }) {
+  const { ref, handleRef } = useSortable({ id: item.id, index })
   const missing = useMediaStore((s) => s.missing.has(item.path))
-  const isLive = useBroadcastStore((s) => s.isLive && s.liveMedia?.id === item.id)
+  const isLive = useBroadcastStore(
+    (s) => s.isLive && s.liveMedia?.id === item.id
+  )
 
   const setFit = (fit: FitMode) => {
     useMediaStore.getState().setFit(item.id, fit)
     const updated = { ...item, fit }
     const { previewMedia: previewed, liveMedia } = useBroadcastStore.getState()
     // Change it in place: presenting again would restart a video.
-    if (liveMedia?.id === item.id) useBroadcastStore.getState().updateLiveMedia({ fit })
+    if (liveMedia?.id === item.id)
+      useBroadcastStore.getState().updateLiveMedia({ fit })
     else if (previewed?.id === item.id) previewMedia(updated)
   }
 
   return (
     <div
+      ref={ref}
       onClick={() => !missing && previewMedia(item)}
       onDoubleClick={() => void goLive(item)}
       className={cn(
@@ -109,6 +134,7 @@ function MediaRow({
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
     >
+      <DragHandle handleRef={handleRef} label={item.name} />
       {item.kind === "image" && (
         <input
           type="checkbox"
@@ -125,7 +151,9 @@ function MediaRow({
         <span className="truncate text-xs font-medium" title={item.path}>
           {item.name}
         </span>
-        {missing && <span className="text-[0.6rem] text-destructive">missing</span>}
+        {missing && (
+          <span className="text-[0.6rem] text-destructive">missing</span>
+        )}
       </div>
       {item.kind !== "audio" && (
         <div className="flex shrink-0 overflow-hidden rounded-md border border-border">
@@ -150,27 +178,6 @@ function MediaRow({
           ))}
         </div>
       )}
-      <div className="flex shrink-0">
-        {([
-          ["Move up", ArrowUpIcon, above],
-          ["Move down", ArrowDownIcon, below],
-        ] as const).map(([title, Icon, other]) => (
-          <Button
-            key={title}
-            variant="ghost"
-            size="icon-xs"
-            title={title}
-            disabled={!other}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (other) useMediaStore.getState().swap(item.id, other.id)
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <Icon className="size-3" />
-          </Button>
-        ))}
-      </div>
       <Button
         variant="ghost"
         size="icon-xs"
@@ -225,10 +232,20 @@ function SlideshowBar({ slides }: { slides: MediaItem[] }) {
           <span className="tabular-nums">
             Slide {index + 1} / {items.length}
           </span>
-          <Button variant="ghost" size="icon-xs" title="Previous slide" onClick={store.prev}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title="Previous slide"
+            onClick={store.prev}
+          >
             <ChevronLeftIcon className="size-3" />
           </Button>
-          <Button variant="ghost" size="icon-xs" title="Next slide" onClick={store.next}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title="Next slide"
+            onClick={store.next}
+          >
             <ChevronRightIcon className="size-3" />
           </Button>
           <Button size="xs" variant="ghost" onClick={store.stop}>
@@ -249,10 +266,17 @@ function SlideshowBar({ slides }: { slides: MediaItem[] }) {
             sec
           </label>
           <label className="flex items-center gap-1">
-            <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={loop}
+              onChange={(e) => setLoop(e.target.checked)}
+            />
             Loop
           </label>
-          <Button size="xs" onClick={() => void store.startChecked(slides, seconds, loop)}>
+          <Button
+            size="xs"
+            onClick={() => void store.startChecked(slides, seconds, loop)}
+          >
             Start slideshow
           </Button>
         </>
@@ -269,7 +293,11 @@ export function MediaPanel({ active }: { active: boolean }) {
 
   // Files can move or vanish while the app runs; re-check when the tab opens.
   useEffect(() => {
-    if (active) void useMediaStore.getState().refreshAccess().catch(() => {})
+    if (active)
+      void useMediaStore
+        .getState()
+        .refreshAccess()
+        .catch(() => {})
   }, [active])
 
   const toggle = (id: string, on: boolean) =>
@@ -311,16 +339,21 @@ export function MediaPanel({ active }: { active: boolean }) {
             No media yet. Add videos, audio or images from your computer.
           </p>
         ) : (
-          shown.map((item, index) => (
-            <MediaRow
-              key={item.id}
-              item={item}
-              above={shown[index - 1]}
-              below={shown[index + 1]}
-              selected={selected.has(item.id)}
-              onSelect={(on) => toggle(item.id, on)}
-            />
-          ))
+          <SortableList
+            onMove={(from, to) =>
+              useMediaStore.getState().move(shown[from].id, shown[to].id)
+            }
+          >
+            {shown.map((item, index) => (
+              <MediaRow
+                key={item.id}
+                index={index}
+                item={item}
+                selected={selected.has(item.id)}
+                onSelect={(on) => toggle(item.id, on)}
+              />
+            ))}
+          </SortableList>
         )}
       </div>
       <SlideshowBar slides={items.filter((i) => selected.has(i.id))} />
