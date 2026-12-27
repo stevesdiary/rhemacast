@@ -7,6 +7,8 @@ export interface AppUpdate {
   version: string
   /** The installer for this computer, or the release page if there is none. */
   url: string
+  /** What to do with the download on this computer. */
+  steps: string
 }
 
 interface Release {
@@ -36,6 +38,15 @@ function installerName(userAgent: string): string | null {
   return null
 }
 
+function installSteps(userAgent: string): string {
+  if (userAgent.includes("Windows"))
+    return "Download it, close Rhema Pro, then run the installer."
+  // Releases are not signed by Apple, so macOS stops the first launch.
+  if (userAgent.includes("Mac"))
+    return "Download it, close Rhema Pro, then drag the new one into Applications. If macOS won't open it, click Done, then Open Anyway in System Settings > Privacy & Security."
+  return "Download it, close Rhema Pro, then install the new version."
+}
+
 /** The published release, if it is newer than `current`. Throws when offline. */
 export async function findUpdate(
   current: string,
@@ -54,5 +65,6 @@ export async function findUpdate(
   return {
     version: release.tag_name.replace(/^v/, ""),
     url: installer?.browser_download_url ?? release.html_url,
+    steps: installSteps(userAgent),
   }
 }

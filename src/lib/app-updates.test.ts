@@ -54,6 +54,10 @@ describe("app updates", () => {
     expect(await url(MAC)).toMatch(/v0\.3\.10\/Rhema-macos-arm64\.dmg$/)
     expect(await url(LINUX)).toBe(`${BASE}/tag/v0.3.10`)
     expect(await findUpdate("0.3.10", MAC)).toBeNull()
+    const steps = async (agent: string) =>
+      (await findUpdate("0.3.9", agent))?.steps
+    expect(await steps(MAC)).toContain("Open Anyway")
+    expect(await steps(WINDOWS)).not.toContain("Open Anyway")
   })
 
   it("announces a version once, and only opens it when asked", async () => {
