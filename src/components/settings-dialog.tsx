@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { invoke } from "@tauri-apps/api/core"
 
 import { Button } from "@/components/ui/button"
+import { UpdateRow } from "@/components/settings/update-row"
 import { DiagnosticsSection } from "@/components/settings/diagnostics-section"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -1274,6 +1275,8 @@ function HelpSection() {
       </div>
 
       <div className="space-y-3">
+        <UpdateRow />
+
         <div className="flex items-center justify-between rounded-lg border border-border bg-card p-4">
           <div className="flex items-center gap-3">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
