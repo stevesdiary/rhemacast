@@ -218,87 +218,113 @@ pub fn run() {
                 log::warn!("Bible database not found at {}", db_path.display());
             }
 
-            // Try to load ONNX embedding model and pre-computed verse index
-            // Prefer INT8 quantized model (~571MB) over FP32 (~2.4GB)
-            let base_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-            let model_path = {
-                let int8 = base_dir.join("models/qwen3-embedding-0.6b-int8/model_quantized.onnx");
-                let fp32 = base_dir.join("models/qwen3-embedding-0.6b/model.onnx");
-                if int8.exists() {
-                    log::info!("Using INT8 quantized ONNX model");
-                    int8
-                } else if fp32.exists() {
-                    log::info!("Using FP32 ONNX model (INT8 not found)");
-                    fp32
-                } else {
-                    fp32
-                }
-            };
-            let tokenizer_path = base_dir.join("models/qwen3-embedding-0.6b/tokenizer.json");
-            let embeddings_path = base_dir.join("embeddings/kjv-qwen3-0.6b.bin");
-            let ids_path = base_dir.join("embeddings/kjv-qwen3-0.6b-ids.bin");
-
-            if model_path.exists() && tokenizer_path.exists() {
-                use rhema_detection::semantic::embedder::TextEmbedder;
-                use rhema_detection::semantic::index::VectorIndex;
-                match rhema_detection::OnnxEmbedder::load(&model_path, &tokenizer_path) {
-                    Ok(embedder) => {
-                        log::info!("ONNX embedding model loaded");
-                        let managed_pipeline = app.state::<Mutex<rhema_detection::DetectionPipeline>>();
-                        let mut pipeline = managed_pipeline.lock().unwrap();
-
-                        // If pre-computed embeddings exist, load the vector index
-                        if embeddings_path.exists() && ids_path.exists() {
-                            let dim = embedder.dimension();
-                            match rhema_detection::HnswVectorIndex::load(&embeddings_path, &ids_path, dim) {
-                                Ok(index) => {
-                                    log::info!("Verse embeddings loaded ({} vectors)", index.len());
-                                    if let Some(warning) =
-                                        check_embedding_provenance(&embeddings_path, &model_path)
-                                    {
-                                        // Surface in the UI (warning banner via detection_status).
-                                        set_embedding_warning(app.handle(), warning);
-                                    }
-                                    pipeline.set_semantic(
-                                        rhema_detection::SemanticDetector::new(
-                                            Box::new(embedder),
-                                            Box::new(index),
-                                        ),
-                                    );
-                                    drop(pipeline);
-                                    // The sidecar can be missing (indexes built before it
-                                    // existed) or wrong — verify EMPIRICALLY in the
-                                    // background: a matched index finds a verse's own text
-                                    // at ~1.0 similarity; the historical mismatched index
-                                    // scored ~0.65. One ONNX embed, off the startup path.
-                                    spawn_embedding_self_check(app.handle().clone());
-                                }
-                                Err(e) => {
-                                    log::warn!("Failed to load verse embeddings: {e}");
-                                }
-                            }
-                        } else {
-                            log::info!(
-                                "Embedding re-ranking not installed (optional) — keyword + reference \
-                                 search fully functional. Opt in with 'bun run setup:all --with-embedding'."
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("Failed to load ONNX model: {e}");
-                    }
-                }
-            } else {
-                log::info!(
-                    "Embedding re-ranking not installed (optional) — keyword + reference \
-                     search fully functional. Opt in with 'bun run setup:all --with-embedding'."
-                );
-            }
+            // Optional, and slow: reading the model can also wait on a macOS
+            // folder permission prompt. Keep it off the main thread, which has
+            // to finish `setup` before the window can appear.
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("semantic-loader".into())
+                .spawn(move || load_semantic_search(&handle))?;
 
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Files the optional embedding search needs.
+#[derive(Debug, PartialEq, Eq)]
+struct SemanticAssets {
+    model: std::path::PathBuf,
+    tokenizer: std::path::PathBuf,
+    embeddings: std::path::PathBuf,
+    ids: std::path::PathBuf,
+}
+
+impl SemanticAssets {
+    /// The files under `base_dir`, if all are there and the index has verses.
+    ///
+    /// Only looks at file details, never opens one: opening is what makes
+    /// macOS ask for folder access, and the model is no use without an index.
+    fn find(base_dir: &std::path::Path) -> Option<Self> {
+        let has_data =
+            |path: &std::path::Path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+
+        // Prefer the INT8 quantized model (~571MB) over FP32 (~2.4GB)
+        let model = [
+            "models/qwen3-embedding-0.6b-int8/model_quantized.onnx",
+            "models/qwen3-embedding-0.6b/model.onnx",
+        ]
+        .iter()
+        .map(|file| base_dir.join(file))
+        .find(|path| has_data(path))?;
+        let assets = Self {
+            model,
+            tokenizer: base_dir.join("models/qwen3-embedding-0.6b/tokenizer.json"),
+            embeddings: base_dir.join("embeddings/kjv-qwen3-0.6b.bin"),
+            ids: base_dir.join("embeddings/kjv-qwen3-0.6b-ids.bin"),
+        };
+        let complete = [&assets.tokenizer, &assets.embeddings, &assets.ids]
+            .into_iter()
+            .all(|path| has_data(path));
+        complete.then_some(assets)
+    }
+}
+
+/// Load the embedding model and verse index, if installed, and switch
+/// semantic search on. Until then search runs on keywords and references.
+fn load_semantic_search(app: &tauri::AppHandle) {
+    use rhema_detection::semantic::embedder::TextEmbedder;
+    use rhema_detection::semantic::index::VectorIndex;
+    use tauri::Manager;
+
+    let base_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let Some(assets) = SemanticAssets::find(&base_dir) else {
+        log::info!(
+            "Embedding re-ranking not installed (optional) — keyword + reference \
+             search fully functional. Opt in with 'bun run setup:all --with-embedding'."
+        );
+        return;
+    };
+
+    log::info!("Loading embedding model {}", assets.model.display());
+    let embedder = match rhema_detection::OnnxEmbedder::load(&assets.model, &assets.tokenizer) {
+        Ok(embedder) => embedder,
+        Err(e) => {
+            log::warn!("Failed to load ONNX model: {e}");
+            return;
+        }
+    };
+    log::info!("ONNX embedding model loaded");
+
+    let dim = embedder.dimension();
+    let index = match rhema_detection::HnswVectorIndex::load(&assets.embeddings, &assets.ids, dim) {
+        Ok(index) => index,
+        Err(e) => {
+            log::warn!("Failed to load verse embeddings: {e}");
+            return;
+        }
+    };
+    log::info!("Verse embeddings loaded ({} vectors)", index.len());
+
+    if let Some(warning) = check_embedding_provenance(&assets.embeddings, &assets.model) {
+        // Surface in the UI (warning banner via detection_status).
+        set_embedding_warning(app, warning);
+    }
+
+    // Lock only for the swap, so detection is never held up by the loading.
+    app.state::<Mutex<rhema_detection::DetectionPipeline>>()
+        .lock()
+        .unwrap()
+        .set_semantic(rhema_detection::SemanticDetector::new(
+            Box::new(embedder),
+            Box::new(index),
+        ));
+
+    // The sidecar can be missing (indexes built before it existed) or wrong —
+    // verify EMPIRICALLY in the background: a matched index finds a verse's own
+    // text at ~1.0 similarity; the historical mismatched index scored ~0.65.
+    spawn_embedding_self_check(app.clone());
 }
 
 /// Store an embedding warning in `AppState` (read by `detection_status`)
@@ -415,5 +441,74 @@ fn check_embedding_provenance(
         );
         log::warn!("{warning}");
         Some(warning)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SemanticAssets;
+    use std::path::{Path, PathBuf};
+
+    const INT8: &str = "models/qwen3-embedding-0.6b-int8/model_quantized.onnx";
+    const FP32: &str = "models/qwen3-embedding-0.6b/model.onnx";
+    const TOKENIZER: &str = "models/qwen3-embedding-0.6b/tokenizer.json";
+    const EMBEDDINGS: &str = "embeddings/kjv-qwen3-0.6b.bin";
+    const IDS: &str = "embeddings/kjv-qwen3-0.6b-ids.bin";
+
+    /// A folder that is removed when the test ends.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn with(name: &str, files: &[&str]) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("rhema-semantic-{name}-{}", std::process::id()));
+            let folder = Self(dir);
+            for file in files {
+                folder.write(file, b"data");
+            }
+            folder
+        }
+
+        fn write(&self, file: &str, contents: &[u8]) {
+            let path = self.0.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+
+        fn model(&self) -> Option<PathBuf> {
+            SemanticAssets::find(&self.0).map(|assets| assets.model)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn prefers_the_quantized_model() {
+        let folder = Folder::with("int8", &[INT8, FP32, TOKENIZER, EMBEDDINGS, IDS]);
+        assert_eq!(folder.model(), Some(folder.0.join(INT8)));
+    }
+
+    #[test]
+    fn falls_back_to_the_full_model() {
+        let folder = Folder::with("fp32", &[FP32, TOKENIZER, EMBEDDINGS, IDS]);
+        assert_eq!(folder.model(), Some(folder.0.join(FP32)));
+    }
+
+    #[test]
+    fn skips_the_model_when_the_index_is_empty() {
+        let folder = Folder::with("empty", &[INT8, TOKENIZER, EMBEDDINGS, IDS]);
+        folder.write(EMBEDDINGS, b"");
+        assert_eq!(folder.model(), None);
+    }
+
+    #[test]
+    fn skips_the_model_when_a_file_is_missing() {
+        let folder = Folder::with("missing", &[INT8, TOKENIZER, EMBEDDINGS]);
+        assert_eq!(folder.model(), None);
+        assert_eq!(SemanticAssets::find(Path::new("/nonexistent")), None);
     }
 }
