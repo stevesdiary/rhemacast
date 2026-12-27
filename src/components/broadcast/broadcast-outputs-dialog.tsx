@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 import { info as logInfo, error as logError } from "@tauri-apps/plugin-log"
-import { availableMonitors, type Monitor } from "@tauri-apps/api/window"
+import type { Monitor } from "@tauri-apps/api/window"
 import {
   Dialog,
   DialogContent,
@@ -14,8 +14,11 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   disableOutput,
   enableOutput,
+  listScreens,
   reconcileOutputStatus,
+  screenForOutput,
 } from "@/lib/broadcast-output-control"
+import { readableScreenName, screenLabel } from "@/lib/output-screens"
 import { useBroadcastStore } from "@/stores"
 import type { BroadcastOutput } from "@/types"
 import { MAIN_OUTPUT_ID, defaultNdiSettings } from "@/types"
@@ -23,20 +26,6 @@ import { OutputCard } from "./output-card"
 import { OutputEditorDialog } from "./output-editor-dialog"
 
 const RECONCILE_INTERVAL_MS = 750
-
-/** First monitor not already claimed by another display output. */
-function firstFreeMonitorIndex(
-  outputs: BroadcastOutput[],
-  monitorCount: number
-): number {
-  const taken = new Set(
-    outputs.filter((o) => o.type === "display").map((o) => o.monitorIndex)
-  )
-  for (let i = 0; i < Math.max(monitorCount, 1); i++) {
-    if (!taken.has(i)) return i
-  }
-  return 0
-}
 
 function nextOutputName(outputs: BroadcastOutput[]): string {
   const taken = new Set(outputs.map((o) => o.name))
@@ -58,6 +47,7 @@ export function BroadcastOutputsDialog({
   const themes = useBroadcastStore((s) => s.themes)
 
   const [monitors, setMonitors] = useState<Monitor[]>([])
+  const [operatorIndex, setOperatorIndex] = useState(0)
   const [monitorsRefreshing, setMonitorsRefreshing] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -66,13 +56,14 @@ export function BroadcastOutputsDialog({
   const fetchMonitors = useCallback(async () => {
     setMonitorsRefreshing(true)
     try {
-      const result = await availableMonitors()
+      const { screens: result, operatorIndex: own } = await listScreens()
       void logInfo(
         `[broadcast-ui] availableMonitors -> ${result.length}: ${result
           .map((m) => `${m.name ?? "?"} ${m.size.width}x${m.size.height}`)
           .join(", ")}`
       )
       setMonitors(result)
+      setOperatorIndex(own)
     } catch (error) {
       void logError(`[broadcast-ui] availableMonitors FAILED: ${String(error)}`)
       toast.error("Could not list monitors", { description: String(error) })
@@ -120,10 +111,10 @@ export function BroadcastOutputsDialog({
         outputs.find((o) => o.id === MAIN_OUTPUT_ID)?.themeId ??
         themes[0]?.id ??
         "",
-      monitorIndex: firstFreeMonitorIndex(outputs, monitors.length),
+      monitorIndex: 0,
       ndi: defaultNdiSettings(name),
     }
-  }, [draftId, outputs, themes, monitors.length])
+  }, [draftId, outputs, themes])
 
   const withBusy = async (id: string, action: () => Promise<unknown>) => {
     setBusyIds((ids) => [...ids, id])
@@ -165,6 +156,7 @@ export function BroadcastOutputsDialog({
     const transportChanged =
       existing.type !== next.type ||
       existing.monitorIndex !== next.monitorIndex ||
+      existing.monitorName !== next.monitorName ||
       existing.ndi.sourceName !== next.ndi.sourceName ||
       existing.ndi.resolution !== next.ndi.resolution ||
       existing.ndi.frameRate !== next.ndi.frameRate ||
@@ -177,6 +169,7 @@ export function BroadcastOutputsDialog({
         type: next.type,
         themeId: next.themeId,
         monitorIndex: next.monitorIndex,
+        monitorName: next.monitorName,
         ndi: next.ndi,
       })
       if (wasOnAir && transportChanged) {
@@ -190,9 +183,14 @@ export function BroadcastOutputsDialog({
   }
 
   const monitorLabel = (output: BroadcastOutput) => {
-    const monitor = monitors[output.monitorIndex]
-    if (!monitor) return undefined
-    return `${monitor.name ?? `Display ${output.monitorIndex + 1}`} · ${monitor.size.width}×${monitor.size.height}`
+    if (output.type !== "display") return undefined
+    const placed = screenForOutput(output, monitors, operatorIndex)
+    if (!placed) return undefined
+    if (placed.problem === "no-external") return "No free external screen"
+    if (placed.problem)
+      return `${readableScreenName(output.monitorName ?? "")} not connected`
+    const label = screenLabel(monitors[placed.index], placed.index)
+    return output.monitorName ? label : `${label} · automatic`
   }
 
   const onAirCount = outputs.filter((o) => {
@@ -265,6 +263,7 @@ export function BroadcastOutputsDialog({
         output={editingOutput}
         draft={newOutputDraft}
         monitors={monitors}
+        operatorIndex={operatorIndex}
         monitorsRefreshing={monitorsRefreshing}
         onRefreshMonitors={() => void fetchMonitors()}
         onSubmit={handleEditorSubmit}

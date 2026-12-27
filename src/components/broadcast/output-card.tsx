@@ -46,7 +46,7 @@ function transportLabel(
   monitorLabel: string | undefined
 ): string {
   if (output.type === "display") {
-    return monitorLabel ?? `Display ${output.monitorIndex + 1}`
+    return monitorLabel ?? "External display"
   }
   const dims = ndiResolutionDimensions(output.ndi.resolution)
   const alpha = output.ndi.alphaMode === "noneOpaque" ? "opaque" : "alpha"

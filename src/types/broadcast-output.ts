@@ -22,6 +22,8 @@ export interface BroadcastOutput {
   themeId: string
   /** Kept even while type === "ndi" so switching types is lossless. */
   monitorIndex: number
+  /** The chosen screen. Omitted: pick an external screen automatically. */
+  monitorName?: string
   ndi: BroadcastOutputNdiSettings
 }
 
