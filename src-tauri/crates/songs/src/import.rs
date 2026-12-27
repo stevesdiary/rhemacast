@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::db::SongsDb;
 use crate::error::{Result, SongsError};
 use crate::models::{
-    ImportDecisions, ImportIssue, ImportPreview, ImportPreviewItem, ImportReport,
+    Choice, ImportDecisions, ImportIssue, ImportPreview, ImportPreviewItem, ImportReport,
 };
 use crate::videopsalm::{content_hash, fold_for_search, LoadedSource, MappedSong};
 
@@ -41,6 +41,8 @@ struct Planned<'a> {
     source_id: String,
     status: Status,
     existing_id: Option<i64>,
+    /// For a new song: one already in Rhema under exactly the same title.
+    title_match: Option<i64>,
     /// Another song earlier in the same file has this song's VideoPsalm ID (different text).
     shares_id_with_earlier: bool,
 }
@@ -129,9 +131,54 @@ fn plan<'a>(conn: &Connection, source: &'a LoadedSource) -> Result<Plan<'a>> {
                 (status, Some(id))
             }
         };
-        planned.push(Planned { song, source_id, status, existing_id, shares_id_with_earlier });
+        planned.push(Planned { song, source_id, status, existing_id, title_match: None, shares_id_with_earlier });
     }
+    match_titles(conn, &mut planned)?;
     Ok(Plan { songs: planned, issues, identical_copies })
+}
+
+/// Ignores case and spacing, not tone marks: "exactly the same title".
+fn title_key(title: &str) -> String {
+    title.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Pair each new song with a song of the same title. A song the file already
+/// refers to by ID, or one already paired, is not offered again.
+fn match_titles(conn: &Connection, planned: &mut [Planned<'_>]) -> Result<()> {
+    let mut taken: std::collections::HashSet<i64> = planned.iter().filter_map(|p| p.existing_id).collect();
+    let mut by_title: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT id, title FROM songs ORDER BY id")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (id, title) = row?;
+        by_title.entry(title_key(&title)).or_default().push(id);
+    }
+    for p in planned.iter_mut().filter(|p| p.status == Status::New) {
+        p.title_match = by_title
+            .get(&title_key(&p.song.title))
+            .and_then(|ids| ids.iter().copied().find(|id| !taken.contains(id)));
+        taken.extend(p.title_match);
+    }
+    Ok(())
+}
+
+impl Planned<'_> {
+    fn choice(&self, decisions: &ImportDecisions) -> Choice {
+        decisions.choices.get(&self.source_id).copied().unwrap_or(match self.status {
+            Status::New => Choice::KeepBoth,
+            _ => Choice::Replace,
+        })
+    }
+
+    /// Whether writing this song would destroy one already in Rhema.
+    fn overwrites(&self, decisions: &ImportDecisions) -> bool {
+        let clashes = match self.status {
+            Status::Changed | Status::EditedInRhema => true,
+            Status::New => self.title_match.is_some(),
+            Status::Unchanged => false,
+        };
+        clashes && self.choice(decisions) == Choice::Replace
+    }
 }
 
 /// True when VideoPsalm's version equals the one we imported last time.
@@ -217,9 +264,16 @@ impl SongsDb {
                 source_id: Some(p.source_id.clone()),
                 title: p.song.title.clone(),
                 status: p.status.label().to_string(),
+                title_match: p.title_match.is_some(),
             });
         }
         Ok(preview)
+    }
+
+    /// How many songs already in Rhema these decisions would overwrite.
+    pub fn count_videopsalm_overwrites(&self, source: &LoadedSource, decisions: &ImportDecisions) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        Ok(plan(&conn, source)?.songs.iter().filter(|p| p.overwrites(decisions)).count())
     }
 
     /// Import new songs and overwrite songs VideoPsalm changed. Overwriting needs
@@ -234,10 +288,7 @@ impl SongsDb {
         let mut conn = self.conn.lock().unwrap();
         let Plan { songs: planned, mut issues, identical_copies } = plan(&conn, source)?;
 
-        let overwrites = planned
-            .iter()
-            .filter(|p| matches!(p.status, Status::Changed | Status::EditedInRhema))
-            .count();
+        let overwrites = planned.iter().filter(|p| p.overwrites(decisions)).count();
         if overwrites > 0 && !decisions.confirm_apply {
             return Err(SongsError::InvalidInput(format!(
                 "{overwrites} song(s) in Rhema would be overwritten. Confirm to continue."
@@ -268,20 +319,44 @@ impl SongsDb {
                 report.skipped += 1;
                 continue;
             }
+            let replacing = p.overwrites(decisions);
             let result = (|| -> Result<()> {
                 let tx = conn.transaction()?;
-                write_song(&tx, p.existing_id, p.song, &p.source_id)?;
+                let target = match (p.status, replacing) {
+                    (Status::New, true) => {
+                        // Link the replaced song to the file, so importing again matches it.
+                        tx.execute(
+                            "UPDATE songs SET source = ?1, source_id = ?2 WHERE id = ?3",
+                            params![SOURCE_VIDEOPSALM, p.source_id, p.title_match],
+                        )?;
+                        p.title_match
+                    }
+                    (Status::New, false) => None,
+                    (_, true) => p.existing_id,
+                    (_, false) => {
+                        // The old song stays, as one of Rhema's own.
+                        tx.execute(
+                            "UPDATE songs SET source = NULL, source_id = NULL, source_hash = NULL WHERE id = ?1",
+                            params![p.existing_id],
+                        )?;
+                        None
+                    }
+                };
+                write_song(&tx, target, p.song, &p.source_id)?;
                 tx.commit()?;
                 Ok(())
             })();
             match result {
-                Ok(()) if p.status == Status::New => {
+                Ok(()) if replacing => report.updated += 1,
+                Ok(()) => {
                     report.imported += 1;
-                    if p.shares_id_with_earlier || existing_titles.contains_key(&p.song.title_fold) {
+                    if p.status != Status::New
+                        || p.shares_id_with_earlier
+                        || existing_titles.contains_key(&p.song.title_fold)
+                    {
                         report.possible_duplicates.push(p.song.title.clone());
                     }
                 }
-                Ok(()) => report.updated += 1,
                 Err(e) => issues.push(ImportIssue {
                     source_name: p.song.title.clone(),
                     source_id: Some(p.source_id.clone()),
@@ -357,7 +432,7 @@ mod tests {
     }
 
     fn apply(db: &SongsDb, src: &LoadedSource, confirm: bool) -> Result<ImportReport> {
-        db.apply_videopsalm_import(src, &ImportDecisions { confirm_apply: confirm }, &mut |_, _| {})
+        db.apply_videopsalm_import(src, &ImportDecisions { confirm_apply: confirm, ..Default::default() }, &mut |_, _| {})
     }
 
     #[test]
@@ -439,6 +514,57 @@ mod tests {
         let r = apply(&db, &src, true).unwrap();
         assert_eq!((r.updated, r.skipped), (0, 1));
         assert_eq!(db.get_song(id).unwrap().unwrap().sections[0].lyrics, "my edit");
+    }
+
+    fn choose(db: &SongsDb, src: &LoadedSource, id: &str, choice: Choice) -> Result<ImportReport> {
+        let decisions = ImportDecisions { confirm_apply: true, choices: [(id.to_string(), choice)].into() };
+        db.apply_videopsalm_import(src, &decisions, &mut |_, _| {})
+    }
+
+    fn lyrics(db: &SongsDb) -> Vec<String> {
+        let mut all: Vec<String> = db.list_songs().unwrap().iter()
+            .map(|s| db.get_song(s.id).unwrap().unwrap().sections[0].lyrics.clone())
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn same_title_can_replace_the_song_already_there() {
+        let db = temp_db("title-replace");
+        apply(&db, &source(vec![mapped("a", "Amazing Grace", &["old"], &[0])]), false).unwrap();
+        let id = db.list_songs().unwrap()[0].id;
+        let src = source(vec![mapped("b", "amazing  grace", &["new"], &[0])]);
+        assert!(db.preview_videopsalm_import(&src).unwrap().items[0].title_match);
+
+        let unconfirmed = ImportDecisions { confirm_apply: false, choices: [("b".to_string(), Choice::Replace)].into() };
+        assert!(db.apply_videopsalm_import(&src, &unconfirmed, &mut |_, _| {}).is_err());
+
+        let r = choose(&db, &src, "b", Choice::Replace).unwrap();
+        assert_eq!((r.imported, r.updated), (0, 1));
+        assert_eq!(lyrics(&db), vec!["new"]);
+        assert_eq!(db.list_songs().unwrap()[0].id, id);
+        // Now linked to the imported song: importing again changes nothing.
+        assert_eq!(apply(&db, &src, false).unwrap().skipped, 1);
+    }
+
+    #[test]
+    fn same_title_keeps_both_unless_told_otherwise() {
+        let db = temp_db("title-both");
+        apply(&db, &source(vec![mapped("a", "Grace", &["old"], &[0])]), false).unwrap();
+        apply(&db, &source(vec![mapped("b", "Grace", &["new"], &[0])]), false).unwrap();
+        assert_eq!(lyrics(&db), vec!["new", "old"]);
+    }
+
+    #[test]
+    fn a_changed_song_can_be_kept_alongside_the_one_in_rhema() {
+        let db = temp_db("changed-both");
+        apply(&db, &source(vec![mapped("a", "Grace", &["old"], &[0])]), false).unwrap();
+        let src = source(vec![mapped("a", "Grace", &["new"], &[0])]);
+        let r = choose(&db, &src, "a", Choice::KeepBoth).unwrap();
+        assert_eq!((r.imported, r.updated), (1, 0));
+        assert_eq!(lyrics(&db), vec!["new", "old"]);
+        assert_eq!(apply(&db, &src, false).unwrap().skipped, 1);
     }
 
     #[test]

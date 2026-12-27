@@ -65,6 +65,7 @@ export type {
   ImportPreviewItem,
   ImportPreview,
   ImportDecisions,
+  ImportChoice,
   ImportReport,
   SearchSongRow,
   SectionType,

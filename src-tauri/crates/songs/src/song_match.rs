@@ -566,7 +566,7 @@ mod tests {
         let Ok(path) = std::env::var("VIDEOPSALM_SAMPLE") else { return; };
         let db = library(&[]);
         let source = crate::videopsalm::load_videopsalm_source(std::path::Path::new(&path)).unwrap();
-        db.apply_videopsalm_import(&source, &crate::models::ImportDecisions { confirm_apply: false }, &mut |_, _| {}).unwrap();
+        db.apply_videopsalm_import(&source, &crate::models::ImportDecisions::default(), &mut |_, _| {}).unwrap();
         let index = SongIndex::build(&db).unwrap();
 
         let (mut tested, mut first, mut top3, mut missing) = (0, 0, 0, 0);

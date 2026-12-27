@@ -62,6 +62,8 @@ export interface ImportPreviewItem {
   sourceId: string | null
   title: string
   status: ImportStatus
+  /** New, but Rhema already has a song with exactly this title. */
+  titleMatch?: boolean
 }
 
 export interface ImportPreview {
@@ -76,7 +78,10 @@ export interface ImportPreview {
   sampleTitles: string[]
 }
 
+export type ImportChoice = "keep_both" | "replace"
+
 export interface ImportDecisions {
+  choices?: Record<string, ImportChoice>
   confirmApply: boolean
 }
 

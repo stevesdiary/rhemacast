@@ -123,6 +123,8 @@ pub struct ImportPreviewItem {
     pub title: String,
     /// One of: "new", "changed", "unchanged", "edited_in_rhema".
     pub status: String,
+    /// New, but Rhema already has a song with exactly this title.
+    pub title_match: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,10 +135,21 @@ pub struct ImportIssue {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportDecisions {
     pub confirm_apply: bool,
+    /// What to do, by `source_id`, with a song that clashes with one in Rhema.
+    /// Unlisted: a changed song replaces, a same-title new song is kept beside.
+    #[serde(default)]
+    pub choices: std::collections::HashMap<String, Choice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    KeepBoth,
+    Replace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
