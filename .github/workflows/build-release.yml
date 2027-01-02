@@ -408,6 +408,8 @@ jobs:
             echo ""
             echo "The installer is currently **unsigned**, so your operating system may display a security warning on first launch."
             echo ""
+            echo "**macOS:** if the app won't open, click **Done** on the warning, then **Open Anyway** in System Settings > Privacy & Security."
+            echo ""
             echo "### Included"
             echo ""
             echo "- Bible database"

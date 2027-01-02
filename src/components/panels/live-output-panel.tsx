@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils"
 import { useBroadcastStore, useBibleStore } from "@/stores"
 import { presentVerse, toVerseRenderData } from "@/hooks/use-broadcast"
 import { bibleActions } from "@/hooks/use-bible"
+import { themeForSlide } from "@/lib/slide-theme"
+import { MAIN_OUTPUT_ID } from "@/types"
 
 export function LiveOutputPanel() {
   const isLive = useBroadcastStore((s) => s.isLive)
@@ -18,14 +20,15 @@ export function LiveOutputPanel() {
   const liveMedia = useBroadcastStore((s) => s.liveMedia)
   const mediaStatus = useBroadcastStore((s) => s.mediaStatus)
   const themes = useBroadcastStore((s) => s.themes)
-  const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
+  const mainOutput = useBroadcastStore((s) =>
+    s.outputs.find((o) => o.id === MAIN_OUTPUT_ID)
+  )
   const activeTranslationId = useBibleStore((s) => s.activeTranslationId)
-
-  const activeTheme = themes.find((t) => t.id === activeThemeId) ?? themes[0]
 
   // The live output renders only what was explicitly presented — it no longer
   // follows the preview selection, so detections can't override the operator.
   const verseData = isLive ? liveVerse : null
+  const activeTheme = themeForSlide(themes, mainOutput, verseData)
 
   // Refetch the live verse when the translation changes so the live output
   // text follows the new translation. Updates the live output only — the

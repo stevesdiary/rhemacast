@@ -24,11 +24,13 @@ import {
   PinIcon,
   PinOffIcon,
   EditIcon,
+  MusicIcon,
   Trash2Icon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { importTheme, exportTheme } from "@/lib/theme-designer-files"
 import { NewThemeDialog } from "./new-theme-dialog"
+import { MAIN_OUTPUT_ID } from "@/types"
 import type { BroadcastTheme, VerseRenderData } from "@/types"
 
 type FilterTab = "all" | "pinned" | "custom"
@@ -41,12 +43,14 @@ const THUMBNAIL_VERSE: VerseRenderData = {
 function ThemeCard({
   theme,
   isActive,
+  isSongTheme,
   isRenaming,
   isSelected,
   onSelect,
 }: {
   theme: BroadcastTheme
   isActive: boolean
+  isSongTheme: boolean
   isRenaming: boolean
   isSelected: boolean
   onSelect: () => void
@@ -70,11 +74,18 @@ function ThemeCard({
         <CanvasVerse theme={theme} verse={THUMBNAIL_VERSE} className="w-full" />
 
         {/* Active badge */}
-        {isActive && (
-          <Badge className="absolute top-1.5 left-1.5 bg-emerald-600 text-[0.5rem] text-white hover:bg-emerald-600">
-            Active
-          </Badge>
-        )}
+        <div className="absolute top-1.5 left-1.5 flex gap-1">
+          {isActive && (
+            <Badge className="bg-emerald-600 text-[0.5rem] text-white hover:bg-emerald-600">
+              Active
+            </Badge>
+          )}
+          {isSongTheme && (
+            <Badge className="bg-sky-600 text-[0.5rem] text-white hover:bg-sky-600">
+              Songs
+            </Badge>
+          )}
+        </div>
 
         {/* Pin button on thumbnail */}
         <button
@@ -176,6 +187,17 @@ function ThemeCard({
             <DropdownMenuItem
               onClick={(e) => {
                 e.stopPropagation()
+                useBroadcastStore
+                  .getState()
+                  .setSongTheme(isSongTheme ? null : theme.id)
+              }}
+            >
+              <MusicIcon className="mr-2 size-3.5" />
+              {isSongTheme ? "Stop using for songs" : "Use for songs"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.stopPropagation()
                 useBroadcastStore.getState().togglePinTheme(theme.id)
               }}
             >
@@ -225,6 +247,9 @@ function ThemeCard({
 export function ThemeLibrary() {
   const themes = useBroadcastStore((s) => s.themes)
   const activeThemeId = useBroadcastStore((s) => s.activeThemeId)
+  const songThemeId = useBroadcastStore(
+    (s) => s.outputs.find((o) => o.id === MAIN_OUTPUT_ID)?.songThemeId
+  )
   const editingThemeId = useBroadcastStore((s) => s.editingThemeId)
   const renamingThemeId = useBroadcastStore((s) => s.renamingThemeId)
   const [search, setSearch] = useState("")
@@ -350,6 +375,7 @@ export function ThemeLibrary() {
                   key={theme.id}
                   theme={theme}
                   isActive={theme.id === activeThemeId}
+                  isSongTheme={theme.id === songThemeId}
                   isRenaming={theme.id === renamingThemeId}
                   isSelected={theme.id === editingThemeId}
                   onSelect={() =>
@@ -371,6 +397,7 @@ export function ThemeLibrary() {
                   key={theme.id}
                   theme={theme}
                   isActive={theme.id === activeThemeId}
+                  isSongTheme={theme.id === songThemeId}
                   isRenaming={theme.id === renamingThemeId}
                   isSelected={theme.id === editingThemeId}
                   onSelect={() =>

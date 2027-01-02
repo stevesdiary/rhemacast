@@ -38,6 +38,9 @@ import type {
   NdiResolution,
 } from "@/types"
 
+/** The song theme choice that follows the output's own theme. */
+const SAME_THEME = "same"
+
 interface OutputEditorDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -423,6 +426,36 @@ export function OutputEditorDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {themes.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span
+                id="output-song-theme-label"
+                className="text-xs text-muted-foreground"
+              >
+                Song theme
+              </span>
+              <Select
+                value={form.songThemeId ?? SAME_THEME}
+                onValueChange={(id) =>
+                  patch({ songThemeId: id === SAME_THEME ? undefined : id })
+                }
+              >
+                <SelectTrigger
+                  aria-labelledby="output-song-theme-label"
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SAME_THEME}>Same as theme</SelectItem>
                   {themes.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
                       {t.name}

@@ -4,6 +4,8 @@ export interface VerseSegment {
 }
 
 export interface VerseRenderData {
+  /** Set for song lyrics, which can have a theme of their own. */
+  kind?: "song"
   reference: string
   segments: VerseSegment[]
 }
