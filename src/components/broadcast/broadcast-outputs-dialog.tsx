@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Switch } from "@/components/ui/switch"
 import {
   disableOutput,
   enableOutput,
@@ -19,7 +20,7 @@ import {
   screenForOutput,
 } from "@/lib/broadcast-output-control"
 import { readableScreenName, screenLabel } from "@/lib/output-screens"
-import { useBroadcastStore } from "@/stores"
+import { useBroadcastStore, useSettingsStore } from "@/stores"
 import type { BroadcastOutput } from "@/types"
 import { MAIN_OUTPUT_ID, defaultNdiSettings } from "@/types"
 import { OutputCard } from "./output-card"
@@ -45,6 +46,8 @@ export function BroadcastOutputsDialog({
   const outputs = useBroadcastStore((s) => s.outputs)
   const outputStatus = useBroadcastStore((s) => s.outputStatus)
   const themes = useBroadcastStore((s) => s.themes)
+  const autoStartDisplays = useSettingsStore((s) => s.autoStartDisplays)
+  const setAutoStartDisplays = useSettingsStore((s) => s.setAutoStartDisplays)
 
   const [monitors, setMonitors] = useState<Monitor[]>([])
   const [operatorIndex, setOperatorIndex] = useState(0)
@@ -247,6 +250,27 @@ export function BroadcastOutputsDialog({
               </button>
             </div>
           </ScrollArea>
+
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="auto-start-displays"
+                className="text-xs font-medium text-foreground"
+              >
+                Start displays automatically
+              </label>
+              <p className="text-xs text-muted-foreground">
+                When a TV, projector or mixer is connected, show the output on
+                it full screen. Your computer must be set to extend its
+                displays, not mirror them.
+              </p>
+            </div>
+            <Switch
+              id="auto-start-displays"
+              checked={autoStartDisplays}
+              onCheckedChange={setAutoStartDisplays}
+            />
+          </div>
 
           <p className="text-xs text-muted-foreground">
             {onAirCount} of {outputs.length}{" "}

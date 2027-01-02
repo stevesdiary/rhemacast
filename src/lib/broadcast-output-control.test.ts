@@ -49,10 +49,9 @@ vi.mock("@tauri-apps/api/window", () => ({
   ],
 }))
 
-const { enableOutput, disableOutput, followScreens } = await import(
-  "./broadcast-output-control"
-)
-const { useBroadcastStore } = await import("@/stores")
+const { enableOutput, disableOutput, followScreens, checkScreens } =
+  await import("./broadcast-output-control")
+const { useBroadcastStore, useSettingsStore } = await import("@/stores")
 const main = () =>
   useBroadcastStore.getState().outputs.find((o) => o.id === "main")!
 
@@ -121,5 +120,103 @@ describe("outputs and their screens", () => {
     os.screens = []
     await followScreens()
     expect(os.opened).toEqual([1])
+  })
+})
+
+describe("starting outputs when a screen is connected", () => {
+  const setAuto = (on: boolean) =>
+    useSettingsStore.getState().setAutoStartDisplays(on)
+
+  beforeEach(async () => {
+    os.failOpen = false
+    useBroadcastStore
+      .getState()
+      .updateOutput("main", { type: "display", monitorName: undefined })
+    await disableOutput(main())
+    // While off, nothing is remembered, so each test starts like a launch.
+    setAuto(false)
+    await checkScreens()
+    setAuto(true)
+    os.screens = [laptop, mixer]
+    os.opened = []
+    vi.clearAllMocks()
+  })
+
+  it("starts at launch when a screen is already connected", async () => {
+    await checkScreens()
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+  })
+
+  it("starts when a screen is plugged in, and never on the laptop", async () => {
+    os.screens = [laptop]
+    await checkScreens()
+    expect(os.opened).toEqual([])
+    expect(os.toast.warning).not.toHaveBeenCalled()
+
+    os.screens = [laptop, mixer]
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+  })
+
+  it("stays off once switched off, until the screen is reconnected", async () => {
+    await checkScreens()
+    await disableOutput(main())
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+
+    os.screens = [laptop]
+    await checkScreens()
+    os.screens = [laptop, mixer]
+    await checkScreens()
+    expect(os.opened).toEqual([1, 1])
+  })
+
+  it("does not take a changed resolution for a new screen", async () => {
+    await checkScreens()
+    await disableOutput(main())
+    os.screens = [laptop, { ...mixer, size: { width: 1280, height: 720 } }]
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+  })
+
+  it("does not take an empty screen list for a disconnection", async () => {
+    await checkScreens()
+    await disableOutput(main())
+    os.screens = []
+    await checkScreens()
+    os.screens = [laptop, mixer]
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+  })
+
+  it("does nothing while the setting is off, and starts when it is turned on", async () => {
+    setAuto(false)
+    await checkScreens()
+    expect(os.opened).toEqual([])
+    setAuto(true)
+    await checkScreens()
+    expect(os.opened).toEqual([1])
+  })
+
+  it("does not use a screen other than the chosen one", async () => {
+    useBroadcastStore
+      .getState()
+      .updateOutput("main", { monitorName: "\\\\.\\DISPLAY9" })
+    await checkScreens()
+    expect(os.opened).toEqual([])
+  })
+
+  it("leaves NDI outputs alone", async () => {
+    useBroadcastStore.getState().updateOutput("main", { type: "ndi" })
+    await checkScreens()
+    expect(os.opened).toEqual([])
+  })
+
+  it("tries a failing screen once, not every check", async () => {
+    os.failOpen = true
+    await checkScreens()
+    await checkScreens()
+    expect(os.toast.error).toHaveBeenCalledOnce()
   })
 })

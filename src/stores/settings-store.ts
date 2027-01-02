@@ -16,6 +16,8 @@ interface SettingsState {
   sttProvider: SttProvider
   songDisplayMode: "line" | "stanza"
   showSongTitleOnLive: boolean
+  /** Start display outputs when an external screen is connected. */
+  autoStartDisplays: boolean
 
   setDeepgramApiKey: (key: string | null) => void
   setOpenaiApiKey: (key: string | null) => void
@@ -29,6 +31,7 @@ interface SettingsState {
   setSttProvider: (provider: SttProvider) => void
   setSongDisplayMode: (mode: "line" | "stanza") => void
   setShowSongTitleOnLive: (show: boolean) => void
+  setAutoStartDisplays: (auto: boolean) => void
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -44,6 +47,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   sttProvider: "deepgram",
   songDisplayMode: "line",
   showSongTitleOnLive: false,
+  autoStartDisplays: true,
 
   setDeepgramApiKey: (deepgramApiKey) => set({ deepgramApiKey }),
   setOpenaiApiKey: (openaiApiKey) => set({ openaiApiKey }),
@@ -57,6 +61,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setSttProvider: (sttProvider) => set({ sttProvider }),
   setSongDisplayMode: (songDisplayMode) => set({ songDisplayMode }),
   setShowSongTitleOnLive: (showSongTitleOnLive) => set({ showSongTitleOnLive }),
+  setAutoStartDisplays: (autoStartDisplays) => set({ autoStartDisplays }),
 }))
 
 const PERSISTED_KEYS = [
@@ -72,6 +77,7 @@ const PERSISTED_KEYS = [
   "sttProvider",
   "songDisplayMode",
   "showSongTitleOnLive",
+  "autoStartDisplays",
 ] as const satisfies readonly (keyof SettingsState)[]
 
 let tauriStore: Store | null = null

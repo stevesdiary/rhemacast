@@ -17,7 +17,11 @@ use rhema_audio::{AudioConfig, AudioFrame, DeviceInfo};
 const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// List all available audio input devices.
-#[tauri::command]
+///
+/// `async` keeps it off the main thread: the first look at the microphones
+/// waits for the user to answer the macOS permission prompt, and on the main
+/// thread that freezes every window until they do.
+#[tauri::command(async)]
 pub fn get_audio_devices(
     _state: State<'_, Mutex<AppState>>,
 ) -> Result<Vec<DeviceInfo>, String> {
@@ -42,7 +46,10 @@ fn check_test_start(stt_active: bool, test_active: bool) -> Result<(), &'static 
 /// rationale as the fanout thread in `stt.rs`). Unlike transcription there is
 /// no rebuild watchdog: a lost device simply ends the test with an
 /// `audio_test_stopped { reason: "device_lost" }` event.
-#[tauri::command]
+///
+/// `async` for the same reason as [`get_audio_devices`]: opening the device can
+/// wait on the permission prompt.
+#[tauri::command(async)]
 pub fn start_audio_test(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
@@ -55,10 +62,10 @@ pub fn start_audio_test(
             app_state.stt_active.load(Ordering::SeqCst),
             app_state.audio_test_active.load(Ordering::SeqCst),
         )?;
+        // Claimed under the lock: two calls can now arrive at the same time.
+        app_state.audio_test_active.store(true, Ordering::SeqCst);
         app_state.audio_test_active.clone()
     };
-
-    test_active.store(true, Ordering::SeqCst);
 
     // One-shot handshake: the thread reports whether `capture::start`
     // succeeded so device errors (e.g. DeviceNotFound) surface synchronously —

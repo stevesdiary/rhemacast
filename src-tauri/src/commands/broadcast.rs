@@ -121,6 +121,9 @@ pub async fn open_broadcast_window(
 ) -> Result<(), String> {
     log::info!("open_broadcast_window: output={output_id}, monitor_index={monitor_index}");
     let label = window_label(&output_id)?;
+    let main_had_focus = app
+        .get_webview_window("main")
+        .filter(|main| main.is_focused().unwrap_or(false));
     let monitors = app.available_monitors().map_err(|e| {
         log::error!("open_broadcast_window: available_monitors failed: {e}");
         e.to_string()
@@ -242,7 +245,13 @@ pub async fn open_broadcast_window(
     if let Err(e) = arranged {
         log::error!("open_broadcast_window: arranging the window failed: {e}");
     }
-    let _ = window.set_focus();
+    // The audience's screen can open by itself mid-service, so it must not take
+    // the keyboard from the controls.
+    if on_operator_screen {
+        let _ = window.set_focus();
+    } else if let Some(main) = main_had_focus {
+        let _ = main.set_focus();
+    }
     log::info!("open_broadcast_window: '{label}' shown at ({},{}) {}x{}", pos.x, pos.y, size.width, size.height);
 
     Ok(())
